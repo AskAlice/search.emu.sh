@@ -37,7 +37,6 @@ If you simply want to use this without setting it up locally, refer below to the
 
 Copy [.env.example](./.env.example) to `.env.local` and fill in the keys you need. All are optional:
 
-- `CRYPTOCOMPARE_KEY` for crypto prices
 - `TMDB_API_KEY` or `TMDB_ACCESS_TOKEN` for movie/TV suggestions
 - `BRAVE_SEARCH_API_KEY` for Brave rich suggestions
 

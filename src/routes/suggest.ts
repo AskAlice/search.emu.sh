@@ -1,6 +1,6 @@
 import { braveSuggestions } from '../providers/brave';
 import { parseDnsQuery } from '../providers/dns';
-import axios, { AxiosRequestConfig } from "axios";
+import axios from "axios";
 import { FastifyPluginAsync } from "fastify";
 // import zlib from "zlib";
 import doh from "dohjs";
@@ -236,23 +236,25 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
       )
     : [];
 
-  const cryptocompareKey = process?.env?.CRYPTOCOMPARE_KEY || false;
   const cryptoTask = (async () => {
-  if (assets.length > 0 && cryptocompareKey) {
-    let opt: AxiosRequestConfig = {
-      method: "GET",
-      url: `https://min-api.cryptocompare.com/data/price?fsym=${assets[0].assetSymbol}&tsyms=USD&api_key=${cryptocompareKey}`,
-      httpsAgent,
-      httpAgent,
-    };
-
-    const cachedPrice = cache.get(assets[0].assetSymbol);
-    let cryptoData: any = { data: { USD: cachedPrice } };
-    if (typeof cachedPrice === "undefined") {
-      cryptoData = await ax.request(opt);
-      cache.set(assets[0].assetSymbol, cryptoData.data.USD, 300);
+  if (assets.length > 0) {
+    const symbol = assets[0].assetSymbol;
+    let usd = cache.get(symbol) as number | undefined;
+    if (usd === undefined) {
+      // CoinGecko's keyless lookup by ticker; CryptoCompare now 401s without a CoinDesk key.
+      const { data } = await ax.get(
+        `https://api.coingecko.com/api/v3/simple/price?symbols=${encodeURIComponent(symbol.toLowerCase())}&vs_currencies=usd`,
+        { httpsAgent, httpAgent },
+      );
+      usd = Number(data?.[symbol.toLowerCase()]?.usd);
+      if (!(usd > 0)) return;
+      cache.set(symbol, usd, 300);
     }
-    const coef = cryptoSearch?.groups?.coef ? cryptoSearch?.groups?.coef : 1;
+    const coef = Number(cryptoSearch?.groups?.coef ?? 1);
+    const total = coef * usd;
+    const price = total.toLocaleString("en-US", total >= 0.99
+      ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+      : { maximumSignificantDigits: 4 });
     addToResults(
       `!cmc ${assets[0].assetName.toLowerCase().replace(" ", "-")}`,
       "ENTITY",
@@ -262,17 +264,7 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
         dc: "#DE5833",
         i: assets[0].image,
         q: "",
-        t: `${coef} ${assets[0].assetSymbol} = $${
-          coef * cryptoData.data.USD > 0.99
-            ? (coef * cryptoData.data.USD)
-                .toFixed(2)
-                .toString()
-                .replace(/\B(?=(\d{3})+(?!\d))/g, ",")
-            : `${(coef * cryptoData.data.USD)
-                .toString()
-                .split(".")[0]
-                .replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${(coef * cryptoData.data.USD).toString().split(".")[1]}`
-        } USD`,
+        t: `${coef} ${symbol} = $${price} USD`,
       },
       1999
     );    

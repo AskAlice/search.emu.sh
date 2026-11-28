@@ -11,14 +11,12 @@ import { SuggestTemplateInfo, SuggestTemplateInfo_IconType as Icon } from '../..
 // Each fixture drives the actual provider through the route, with no live calls.
 t.test('Google, crypto/cache, DNS, geolocation, bangs, and calculator providers', async t => {
   const adapter = axios.defaults.adapter, query = doh.DohResolver.prototype.query, open = maxmind.open;
-  const key = process.env.CRYPTOCOMPARE_KEY;
-  process.env.CRYPTOCOMPARE_KEY = 'test-only';
   let prices = 0;
   const template = Buffer.from(new SuggestTemplateInfo({ typeIcon: Icon.TRENDING }).toBinary()).toString('base64');
   axios.defaults.adapter = async config => {
     let data: any;
     if (config.url!.includes('google.com')) data = JSON.stringify(['query', ['google fixture'], [], [], { 'google:suggesttype': ['QUERY'], 'google:suggestdetail': [{ 'google:suggesttemplate': template }] }]);
-    else if (config.url!.includes('cryptocompare.com')) { prices++; data = { USD: 20000 }; }
+    else if (config.url!.includes('coingecko.com')) { prices++; data = config.url!.includes('symbols=btc') ? { btc: { usd: 20000 } } : config.url!.includes('symbols=doge') ? { doge: { usd: 0.123456 } } : {}; }
     else if (config.url!.includes('api.duckduckgo.com')) data = {};
     else if (config.url!.includes('duckduckgo.com/ac')) data = [{ phrase: '!npm', snippet: 'npm', image: 'https://example.com/npm.png' }];
     else throw new Error('Unexpected provider');
@@ -30,7 +28,6 @@ t.test('Google, crypto/cache, DNS, geolocation, bangs, and calculator providers'
   const app = Fastify(); await app.register(suggest);
   t.teardown(async () => {
     axios.defaults.adapter = adapter; doh.DohResolver.prototype.query = query; maxmind.open = open;
-    if (key === undefined) delete process.env.CRYPTOCOMPARE_KEY; else process.env.CRYPTOCOMPARE_KEY = key;
     await app.close();
   });
   const get = async (q: string) => (await app.inject('/suggest?type=json&q=' + encodeURIComponent(q))).json();
@@ -40,6 +37,8 @@ t.test('Google, crypto/cache, DNS, geolocation, bangs, and calculator providers'
   const btc = (await get('2 btc')).find(item => item.suggestSubtypes.includes('crypto'));
   t.equal(btc.suggestDetail.t, '2 BTC = $40,000.00 USD');
   await get('3 btc'); t.equal(prices, 1, 'crypto price cache is used');
+  t.equal((await get('2 doge')).find(item => item.suggestSubtypes.includes('crypto'))?.suggestDetail.t, '2 DOGE = $0.2469 USD');
+  t.notOk((await get('1 xmr')).some(item => item.suggestSubtypes.includes('crypto')), 'no price, no crypto row');
   t.ok((await get('dig example.com TXT')).some(item => item.suggestDetail.t.includes('fixture-record')));
   t.ok((await get('8.8.8.8')).some(item => item.suggestDetail.a.includes('Denver')));
   t.ok((await get('!npm')).some(item => item.suggestSubtypes.includes('DuckDuckGo')));

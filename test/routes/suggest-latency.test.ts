@@ -7,7 +7,6 @@ import suggest from '../../src/routes/suggest';
 
 t.test('a stalled rich provider does not block ordinary autocomplete', async t => {
   const originalAdapter = axios.defaults.adapter;
-  const originalKey = process.env.CRYPTOCOMPARE_KEY;
   axios.defaults.adapter = async () => { throw new Error("provider unavailable"); };
   const originalRich = rich.getRichSuggestions;
   const originalGoogle = rich.getGoogleRichSuggestions;
@@ -22,8 +21,6 @@ t.test('a stalled rich provider does not block ordinary autocomplete', async t =
   await app.register(suggest);
   t.teardown(async () => {
     axios.defaults.adapter = originalAdapter;
-    if (originalKey === undefined) delete process.env.CRYPTOCOMPARE_KEY;
-    else process.env.CRYPTOCOMPARE_KEY = originalKey;
     (rich as any).getRichSuggestions = originalRich;
     (rich as any).getGoogleRichSuggestions = originalGoogle;
     await app.close();
@@ -44,7 +41,6 @@ t.test('a stalled rich provider does not block ordinary autocomplete', async t =
     t.equal(result.headers['cache-control'], 'public, max-age=0, s-maxage=60, stale-while-revalidate=300');
   }
   (rich as any).getRichSuggestions = async () => [];
-  process.env.CRYPTOCOMPARE_KEY = 'test-only';
   const cryptoFailure = await app.inject('/suggest?type=json&q=5%20btc');
   t.equal(cryptoFailure.statusCode, 200);
   t.ok(cryptoFailure.json().some(item => item.suggestion === 'hello world'), 'crypto failure retains successful Google suggestions');
