@@ -18,7 +18,7 @@
     "test:unit": "npm run build && tsc -p test/tsconfig.test.json && cross-env TS_NODE_FILES=true tap --no-coverage --ts 'test/**/*.test.ts'",
     "build": "npm run build:ts && npm run build:web",
     "build:web": "tsc -p tsconfig.web.json && vite build",
-    "vercel-build": "npm run build",
+    "vercel-build": "(npm run update:bangs || echo kept committed bang snapshot) && npm run build",
     "dev:api": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.secrets.local node_modules/fastify-cli/cli.js start -w -l info -p 3006 -a 0.0.0.0 dist/plugin.js",
     "dev:web": "vite",
     "update:bangs": "node scripts/update-bangs.mjs",

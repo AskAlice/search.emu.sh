@@ -1,4 +1,5 @@
-// Snapshot DuckDuckGo's bang list so bang suggestions never wait on DuckDuckGo (npm run update:bangs).
+// Snapshot DuckDuckGo's bang list so bang suggestions never wait on DuckDuckGo.
+// Runs before every Vercel build (vercel-build); on failure the committed snapshot is kept.
 // Rows are [trigger, name, domain], most used first.
 import { writeFileSync } from 'node:fs';
 
