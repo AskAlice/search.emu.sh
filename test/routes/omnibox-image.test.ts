@@ -78,9 +78,8 @@ t.test('chrome output proxies entity images and bang queries keep the bang icon'
   const rows = entityImages((await app.inject({ url: '/suggest?client=chrome-omni&q=!gh%20test', headers: { host: 'search.emu.sh' } })).body);
   t.same(rows.find(([s]: string[]) => s === '!gh test speed').slice(1), ['ENTITY', 'https://search.emu.sh/icons/github.png']);
 
-  // DuckDuckGo bang: icon comes from the "!a" lookup cached while the bang was typed, with no new request.
-  const ddgIcon = 'https://external-content.duckduckgo.com/i/www.amazon.com.ico';
-  httpCache.set('https://duckduckgo.com/ac/?q=!a&format=json&pretty=0&no_redirect=1&kl=wt-wt', [{ phrase: '!a', image: ddgIcon }]);
+  // DuckDuckGo bang: icon comes from the bundled bang list, with no request to DuckDuckGo.
+  const ddgIcon = 'https://external-content.duckduckgo.com/i/www.amazon.com.ico?imgFallback=/watrcoolr/img/search-suggestions_default.png';
   const amazon = entityImages((await app.inject({ url: '/suggest?client=chrome-omni&q=!a%20test', headers: { host: 'search.emu.sh' } })).body);
   t.same(amazon.find(([s]: string[]) => s === '!a test speed').slice(1), ['ENTITY', omniboxImage(ddgIcon, 'search.emu.sh')]);
 });

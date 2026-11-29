@@ -34,7 +34,7 @@ t.test('discovery icons have pictograms and npm comes from DuckDuckGo', async t 
   const npm = response.json().filter(item => item.suggestion === '!npm');
   t.equal(npm.length, 1, 'only one npm bang result');
   t.ok(npm[0].suggestSubtypes.includes('DuckDuckGo'));
-  t.equal(seen.length, 2, 'DuckDuckGo requests run without a local npm registry request');
+  t.same(seen, [], 'bang discovery makes no upstream request');
   for (const name of ['MDN', 'TRK', 'FL', 'RDAP', 'SSL', 'MX']) {
     const icon = await app.inject(`/icon/${name}.svg?v=2`);
     t.equal(icon.statusCode, 200);

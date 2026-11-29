@@ -39,6 +39,7 @@ Copy [.env.example](./.env.example) to `.env.local` and fill in the keys you nee
 
 - `TMDB_API_KEY` or `TMDB_ACCESS_TOKEN` for movie/TV suggestions
 - `BRAVE_SEARCH_API_KEY` for Brave rich suggestions
+- `KV_REST_API_URL` and `KV_REST_API_TOKEN` (Upstash Redis REST) to share cached lookups across instances
 
 ```
 npm ci

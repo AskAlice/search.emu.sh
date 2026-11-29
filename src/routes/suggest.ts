@@ -14,8 +14,9 @@ import { omniboxImage } from '../omnibox-image';
 import { ActionInfo, ActionInfo_ActionType, CategoryInfo, CategoryInfo_Category, EntityInfo } from '../proto/entity_info_pb';
 import { getBangs, bangDestination, BANG_COOKIE } from "../suggestions";
 import cryptoAssets from "../suggestions/cryptoAssets.json";
+import ddgBangs from "../suggestions/ddg-bangs.json";
 import { getGoogleRichSuggestions, getRichSuggestions, featureIcon, commandIcon, plainText } from "../rich";
-import { cachedGet, httpCache, UPSTREAM_TIMEOUT_MS } from "../providers/http";
+import { UPSTREAM_TIMEOUT_MS } from "../providers/http";
 const resolver = new doh.DohResolver("https://1.1.1.1/dns-query");
 const bundledGeoDb = join(__dirname, "../GeoLite2-City.mmdb");
 const geoDbPath = existsSync(bundledGeoDb) ? bundledGeoDb : "./src/GeoLite2-City.mmdb";
@@ -26,6 +27,18 @@ const flagUrl = (code?: string) => `https://flagcdn.com/${/^[a-z]{2}$/i.test(cod
 const openGeoDb = () => (geoReader ??= maxmind.open<CityResponse>(geoDbPath).catch(error => { geoReader = undefined; throw error; }));
 const httpAgent = new http.Agent({ keepAlive: true });
 const httpsAgent = new https.Agent({ keepAlive: true });
+
+// Bundled DuckDuckGo bangs, [trigger, name, domain], most used first.
+const ddgIcon = (domain: string) => `https://external-content.duckduckgo.com/i/${domain}.ico?imgFallback=/watrcoolr/img/search-suggestions_default.png`;
+const ddgBangMatches = (slug: string, limit = 8) => {
+  const exact = ddgBangs.find(b => b[0] === slug);
+  const matches = exact ? [exact] : [];
+  for (const b of ddgBangs) {
+    if (matches.length >= limit) break;
+    if (b !== exact && b[0].startsWith(slug)) matches.push(b);
+  }
+  return matches;
+};
 
 // Browsers must not reuse a suggestion list; Vercel's CDN consumes s-maxage from
 // Cache-Control and strips it before the client (https://vercel.com/docs/caching/cache-control-headers).
@@ -196,10 +209,8 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
     const custom = getBangs(request.headers.cookie).find(s => s.aliases.includes(slug));
     const builtIn = custom?.favicon ? `/icons/${custom.favicon}` : commandIcon(slug);
     if (builtIn) { meta.bangIcon = builtIn.startsWith('/') ? `https://${request.hostname}${builtIn}` : builtIn; return; }
-    // DuckDuckGo bangs: reuse the lookup cached while "!a" was typed; a bang query never calls DuckDuckGo itself.
-    const ddg = httpCache.get<any[]>(`https://duckduckgo.com/ac/?q=${encodeURIComponent(`!${slug}`)}&format=json&pretty=0&no_redirect=1&kl=wt-wt`);
-    const image = Array.isArray(ddg) ? ddg.find(b => b?.phrase?.toLowerCase() === `!${slug}`)?.image : undefined;
-    if (image) meta.bangIcon = image.startsWith('http') ? image : `https://duckduckgo.com${image.startsWith('/') ? '' : '/'}${image}`;
+    const ddg = ddgBangs.find(b => b[0] === slug);
+    if (ddg) meta.bangIcon = ddgIcon(ddg[2]);
   })().catch(() => {});
 
   const richTask = getRichSuggestions(q, signal).then(richResults => {
@@ -318,69 +329,24 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
         if (results.length > 0) return results;
         else return [];
       })(),
-      //DuckDuckGo bangs
+      //DuckDuckGo bangs, answered from the bundled snapshot (scripts/update-bangs.mjs)
       (async () => {
-        if (bangQuery || typeof bangSlug !== "string" || request.query.q.trim() === "") {
-          return [];
-        } else {
-          const bangUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(request.query.q.trim())}&format=json&pretty=0&no_redirect=1`;
-          const bangsUrl = `https://duckduckgo.com/ac/?q=${encodeURIComponent(
-            !searchingBang ? request.query.q.trim() : `!${bangSlug}`
-          )}&format=json&pretty=0&no_redirect=1&kl=wt-wt`;
-          await Promise.all([
-            cachedGet(bangUrl, 3600, { timeout: UPSTREAM_TIMEOUT_MS, signal, httpAgent, httpsAgent }).catch((e) => console.log(e.code)),
-            cachedGet(bangsUrl, 600, { timeout: UPSTREAM_TIMEOUT_MS, signal, httpAgent, httpsAgent }).catch((e) => console.log(e.code)),
-          ])
-            .then((res: any) => {
-              const bangs = res[0];
-              const bangss = Array.isArray(res[1]) ? res[1] : [];
-              if (bangs?.Redirect) {
-                if (bangs?.Image)
-                addToResults(`${request.query.q}`, "ENTITY", [512, 199, 175], {
-                  a: `${bangs?.Redirect}`,
-                  dc: "#DE5833",
-                  i: `${bangs?.Image.startsWith("http") ? bangs?.Image : `https://duckduckgo.com/${bangs?.Image}`}`,
-                  q: "redirect",
-                  zae: "/g/test",
-                  t: `${request.query.q.trim()}`,
-                }, 900 - results.length);
-              }
-              // console.log(bangs);
-
-              bangss.forEach((b, i) => {
-                if (!searchingBang) {
-                  if (b?.image?.length > 0) {
-                    // Unique per row so Chrome keeps each icon, but stable so the browser can cache it.
-                    // Copy: httpCache stores the response object, and rewriting b.image would poison later hits.
-                    const image = `${b.image}${b.image.includes("?") ? "&" : "?"}cache=${i}`;
-                    addToResults(`${b.phrase} ${search ? `${search}` : ""}`, "ENTITY", ["DuckDuckGo"], {
-                      a: b.snippet,
-                      dc: "#DE5833",
-                      i: image,
-                      q: "bang",
-                      zae: "/g/test",
-                      t: `${b.phrase}${search ? ` ${search}` : ""} - ${typeof b.snippet !== "undefined" ? ` ${b.snippet}` : ""}`,
-                    }, 6000 - results.length);
-                  }
-                } else {
-                  if (b?.phrase?.startsWith(`!${bangSlug}`)) {
-                    addToResults(`${b.phrase}${search ? ` ${search}` : ""}`, "ENTITY", ["DuckDuckGo"], {
-                      a: b.snippet || bangs?.Redirect,
-                      dc: "#DE5833",
-                      i: b.image,
-                      q: "alice=true",
-                      zae: "/g/test",
-                      t: `${b.phrase}${search ? ` ${search}` : ""} - ${typeof b.snippet !== "undefined" ? ` ${b.snippet}` : ""}`,
-                    }, 800 - results.length);
-                  }
-                }
-              });
-              if (results.length > 0) return results;
-            })
-            .catch((e) => console.log(e.code));
-        }
-        if (results.length > 0) return results;
-        else return [];
+        if (bangQuery || typeof bangSlug !== "string" || request.query.q.trim() === "") return [];
+        ddgBangMatches(bangSlug.toLowerCase()).forEach(([trigger, name, domain], i) => {
+          const phrase = `!${trigger}`;
+          const t = `${phrase}${search ? ` ${search}` : ""} -  ${name}`;
+          if (!searchingBang) {
+            // Unique per row so Chrome keeps each icon, but stable so the browser can cache it.
+            addToResults(`${phrase} ${search ? `${search}` : ""}`, "ENTITY", ["DuckDuckGo"], {
+              a: name, dc: "#DE5833", i: `${ddgIcon(domain)}&cache=${i}`, q: "bang", zae: "/g/test", t,
+            }, 6000 - results.length);
+          } else {
+            addToResults(`${phrase}${search ? ` ${search}` : ""}`, "ENTITY", ["DuckDuckGo"], {
+              a: name, dc: "#DE5833", i: ddgIcon(domain), q: "alice=true", zae: "/g/test", t,
+            }, 800 - results.length);
+          }
+        });
+        return results;
       })(),
     ]);
   })();
