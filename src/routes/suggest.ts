@@ -233,7 +233,8 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
         a.assetSymbol.toLowerCase() === cryptoSearch?.groups?.symbol?.toLowerCase() ||
         a.assetSymbol.toLowerCase().startsWith(cryptoSearch?.groups?.symbol?.toLowerCase()) ||
         a.assetName.toLowerCase() === cryptoSearch?.groups?.symbol?.toLowerCase()
-      )
+      ).sort((a, b) => Number(b.assetSymbol.toLowerCase() === cryptoSearch?.groups?.symbol?.toLowerCase())
+        - Number(a.assetSymbol.toLowerCase() === cryptoSearch?.groups?.symbol?.toLowerCase()))
     : [];
 
   const cryptoTask = (async () => {

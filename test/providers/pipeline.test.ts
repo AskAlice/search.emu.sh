@@ -17,7 +17,7 @@ t.test('Google, crypto/cache, DNS, geolocation, bangs, and calculator providers'
   axios.defaults.adapter = async config => {
     let data: any;
     if (config.url!.includes('google.com')) data = JSON.stringify(['query', ['google fixture'], [], [], { 'google:suggesttype': ['QUERY'], 'google:suggestdetail': [{ 'google:suggesttemplate': template }] }]);
-    else if (config.url!.includes('coingecko.com')) { prices++; data = { btc: { usd: 20000 }, doge: { usd: 0.123456 } }; }
+    else if (config.url!.includes('coingecko.com')) { prices++; data = { btc: { usd: 20000 }, doge: { usd: 0.123456 }, sol: { usd: 150 } }; }
     else if (config.url!.includes('api.duckduckgo.com')) data = {};
     else if (config.url!.includes('duckduckgo.com/ac')) data = [{ phrase: '!npm', snippet: 'npm', image: 'https://example.com/npm.png' }];
     else throw new Error('Unexpected provider');
@@ -40,6 +40,7 @@ t.test('Google, crypto/cache, DNS, geolocation, bangs, and calculator providers'
   t.equal(btc.suggestDetail.t, '2 BTC = $40,000.00 USD');
   await get('3 btc'); t.equal(prices, 1, 'crypto price cache is used');
   t.equal((await get('2 doge')).find(item => item.suggestSubtypes.includes('crypto'))?.suggestDetail.t, '2 DOGE = $0.2469 USD');
+  t.equal((await get('2 sol')).find(item => item.suggestSubtypes.includes('crypto'))?.suggestDetail.t, '2 SOL = $300.00 USD', 'exact ticker beats prefix (SOLO)');
   t.notOk((await get('1 xmr')).some(item => item.suggestSubtypes.includes('crypto')), 'no price, no crypto row');
   t.ok((await get('dig example.com TXT')).some(item => item.suggestDetail.t.includes('fixture-record')));
   t.ok((await get('8.8.8.8')).some(item => item.suggestDetail.a.includes('Denver')));
