@@ -36,7 +36,7 @@ t.test('HTTP providers use fixtures and fail independently', async t => {
     else if (url.includes('registry.npmjs.org')) data = { name: 'react', version: '19.0.0', description: 'UI library' };
     else if (url.includes('rdap.')) data = { ldhName: 'example.com', nameservers: [{ ldhName: 'ns1.example.com' }] };
     else if (url.includes('api.osv.dev')) data = { summary: 'Example vulnerability', details: 'Fixture details' };
-    else if (url.includes('frankfurter')) data = { rates: { EUR: 92 }, date: '2026-11-12' };
+    else if (url.includes('frankfurter')) data = { base: 'EUR', rates: { USD: 1.25, GBP: 0.85 }, date: '2026-11-12' };
     else if (url.includes('google.com')) data = JSON.stringify(['hello', ['hello world'], [], [], { 'google:suggesttype': ['QUERY'] }]);
     else if (url === 'https://example.com/start') { status = 302; headers.location = '/end?utm_source=test'; }
     else if (url.includes('example.com/end')) data = '';
@@ -46,7 +46,7 @@ t.test('HTTP providers use fixtures and fail independently', async t => {
   t.teardown(() => { axios.defaults.adapter = original; });
   for (const [query, expected] of [
     ['gh alice/project', /Stars: 42/], ['npm react', /19\.0\.0/], ['whois example.com', /ns1.example.com/],
-    ['rdap example.com', /ns1.example.com/], ['CVE-2021-44228', /Example vulnerability/], ['100 usd eur', /92 EUR/],
+    ['rdap example.com', /ns1.example.com/], ['CVE-2021-44228', /Example vulnerability/], ['100 usd eur', /80 EUR/], ['50 usd gbp', /34 GBP/],
     ['https://example.com/start', /1 redirects/],
   ] as const) {
     const items = await getRichSuggestions(query); t.ok(items.length, query);

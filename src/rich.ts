@@ -396,9 +396,13 @@ export async function getRichSuggestions(query: string, signal?: AbortSignal): P
       if (/^[a-z]{3}$/i.test(match[2]) && /^[a-z]{3}$/i.test(match[3])) {
         const from = match[2].toUpperCase();
         const to = match[3].toUpperCase();
-        const data = await cachedGet(`https://api.frankfurter.app/latest?amount=${amount}&from=${from}&to=${to}`, 3600, { timeout: TIMEOUT, signal });
-        if (typeof data.rates?.[to] !== "number") return [];
-        return [answer(q, `${amount} ${from} = ${data.rates[to]} ${to}`, `Frankfurter exchange rate · ${data.date || "latest"}`)];
+        // One ECB table (published daily) answers every pair and amount, so it is fetched once per instance per 6h.
+        const data = await cachedGet("https://api.frankfurter.dev/v1/latest?base=EUR", 6 * 3600, { timeout: TIMEOUT, signal });
+        const rates = { ...data.rates, EUR: 1 };
+        if (typeof rates[from] !== "number" || typeof rates[to] !== "number") return [];
+        const value = (amount * rates[to]) / rates[from];
+        const formatted = value.toLocaleString("en-US", Math.abs(value) >= 1 ? { maximumFractionDigits: 2 } : { maximumSignificantDigits: 4 });
+        return [answer(q, `${amount} ${from} = ${formatted} ${to}`, `Frankfurter exchange rate · ${data.date || "latest"}`)];
       }
     }
     match = q.match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s+([a-z/]+)\s+(?:to\s+)?([a-z/]+)$/i);
