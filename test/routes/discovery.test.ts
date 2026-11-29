@@ -11,6 +11,7 @@ t.test('discovery icons have pictograms and npm comes from DuckDuckGo', async t 
   const originalGoogle = rich.getGoogleRichSuggestions;
   const seen: string[] = [];
   axios.defaults.adapter = async config => {
+    if (config.url!.includes('coingecko.com')) return { data: {}, status: 200, statusText: 'OK', headers: {}, config } as any;
     seen.push(config.url!);
     const data = config.url!.includes('api.duckduckgo.com') ? {} : [
       { phrase: '!npm', snippet: 'npm', image: 'https://example.com/npm.png' },

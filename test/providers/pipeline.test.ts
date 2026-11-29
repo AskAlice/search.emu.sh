@@ -4,6 +4,7 @@ import axios from 'axios';
 import doh from 'dohjs';
 import maxmind from 'maxmind';
 import { httpCache } from '../../src/providers/http';
+import { resetCryptoPrices } from '../../src/providers/crypto';
 import suggest from '../../src/routes/suggest';
 import { EntityInfo } from '../../src/proto/entity_info_pb';
 import { SuggestTemplateInfo, SuggestTemplateInfo_IconType as Icon } from '../../src/proto/chromium_suggest_pb';
@@ -16,13 +17,14 @@ t.test('Google, crypto/cache, DNS, geolocation, bangs, and calculator providers'
   axios.defaults.adapter = async config => {
     let data: any;
     if (config.url!.includes('google.com')) data = JSON.stringify(['query', ['google fixture'], [], [], { 'google:suggesttype': ['QUERY'], 'google:suggestdetail': [{ 'google:suggesttemplate': template }] }]);
-    else if (config.url!.includes('coingecko.com')) { prices++; data = config.url!.includes('symbols=btc') ? { btc: { usd: 20000 } } : config.url!.includes('symbols=doge') ? { doge: { usd: 0.123456 } } : {}; }
+    else if (config.url!.includes('coingecko.com')) { prices++; data = { btc: { usd: 20000 }, doge: { usd: 0.123456 } }; }
     else if (config.url!.includes('api.duckduckgo.com')) data = {};
     else if (config.url!.includes('duckduckgo.com/ac')) data = [{ phrase: '!npm', snippet: 'npm', image: 'https://example.com/npm.png' }];
     else throw new Error('Unexpected provider');
     return { data, config, status: 200, statusText: 'OK', headers: {} };
   };
   httpCache.flushAll();
+  resetCryptoPrices();
   (doh.DohResolver.prototype as any).query = async () => ({ answers: [{ name: 'example.com', ttl: 60, class: 'IN', type: 'TXT', data: 'fixture-record' }] });
   (maxmind as any).open = async () => ({ get: () => ({ city: { names: { en: 'Denver' } }, country: { names: { en: 'United States' }, iso_code: 'US' }, subdivisions: [], location: { latitude: 39.74, longitude: -104.99 } }) });
   const app = Fastify(); await app.register(suggest);

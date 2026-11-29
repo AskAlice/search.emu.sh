@@ -1,5 +1,6 @@
 import { braveSuggestions } from '../providers/brave';
 import { parseDnsQuery } from '../providers/dns';
+import { usdPrice, warmCryptoPrices } from '../providers/crypto';
 import axios from "axios";
 import { FastifyPluginAsync } from "fastify";
 // import zlib from "zlib";
@@ -7,7 +8,6 @@ import doh from "dohjs";
 import http from "http";
 import https from "https";
 import maxmind, { CityResponse } from "maxmind";
-import NodeCache from "node-cache";
 import { existsSync } from "fs";
 import { join } from "path";
 import { omniboxImage } from '../omnibox-image';
@@ -24,7 +24,6 @@ let geoReader: ReturnType<typeof maxmind.open<CityResponse>> | undefined;
 // Crisp SVG flag for an ISO 3166-1 alpha-2 country code.
 const flagUrl = (code?: string) => `https://flagcdn.com/${/^[a-z]{2}$/i.test(code || '') ? code!.toLowerCase() : 'un'}.svg`;
 const openGeoDb = () => (geoReader ??= maxmind.open<CityResponse>(geoDbPath).catch(error => { geoReader = undefined; throw error; }));
-const cache = new NodeCache();
 const httpAgent = new http.Agent({ keepAlive: true });
 const httpsAgent = new https.Agent({ keepAlive: true });
 
@@ -140,6 +139,7 @@ const header = (request.query?.client || 'chrome-omni')?.toLowerCase() === 'fire
     .send(`${header}${JSON.stringify(searchFormat)}`);
 };
 const fetchResult = async (signal: AbortSignal, request, results: any[], answerReady: () => void, meta: { bangIcon?: string } = {}) => {
+  warmCryptoPrices();
   const ax = axios.create({
     httpAgent, // httpAgent: httpAgent -> for non es6 syntax
     httpsAgent,
@@ -239,17 +239,8 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
   const cryptoTask = (async () => {
   if (assets.length > 0) {
     const symbol = assets[0].assetSymbol;
-    let usd = cache.get(symbol) as number | undefined;
-    if (usd === undefined) {
-      // CoinGecko's keyless lookup by ticker; CryptoCompare now 401s without a CoinDesk key.
-      const { data } = await ax.get(
-        `https://api.coingecko.com/api/v3/simple/price?symbols=${encodeURIComponent(symbol.toLowerCase())}&vs_currencies=usd`,
-        { httpsAgent, httpAgent },
-      );
-      usd = Number(data?.[symbol.toLowerCase()]?.usd);
-      if (!(usd > 0)) return;
-      cache.set(symbol, usd, 300);
-    }
+    const usd = await usdPrice(symbol);
+    if (!usd) return;
     const coef = Number(cryptoSearch?.groups?.coef ?? 1);
     const total = coef * usd;
     const price = total.toLocaleString("en-US", total >= 0.99
