@@ -47,6 +47,9 @@ test('variables, semicolon newlines, prev, clear, and 3-minute expiry', async t 
   const loan = await evaluateSolve(':loan = price - deposit', sid, { now: t0 + 2000 });
   t.equal(loan?.answer, '£288,000.00');
 
+  const minus500 = await evaluateSolve('prev - 500', sid, { now: t0 + 2200 });
+  t.equal(minus500?.answer, '£287,500.00');
+
   // Another session is isolated
   const isolated = await evaluateSolve('prev', 'sess-other', { now: t0 + 2500 });
   t.equal(isolated, undefined);

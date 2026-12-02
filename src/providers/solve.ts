@@ -2,7 +2,7 @@ import axios from 'axios';
 import { createHash } from 'crypto';
 import NodeCache from 'node-cache';
 import { createEngine, formatValue, ValueType } from 'solve-engine';
-import { extractClientIp, recordRichHit } from '../telemetry';
+import { extractClientIp, parseUserAgent, recordRichHit } from '../telemetry';
 
 export const SOLVE_TTL_MS = 3 * 60 * 1000;
 const SOLVE_TTL_SEC = 180;
@@ -94,8 +94,6 @@ function pruneState(state: SessionState, now: number): SessionState {
 }
 
 async function loadSession(sessionId: string, now: number): Promise<SessionState> {
-  const cached = localSessions.get<SessionState>(sessionId);
-  if (cached) return pruneState(cached, now);
   const stored = await redisCommand(['GET', `solve:${sessionId}`]);
   if (typeof stored === 'string') {
     try {
@@ -104,23 +102,25 @@ async function loadSession(sessionId: string, now: number): Promise<SessionState
       return parsed;
     } catch { /* ignore corrupt state */ }
   }
+  const cached = localSessions.get<SessionState>(sessionId);
+  if (cached) return pruneState(cached, now);
   return { committed: [] };
 }
 
-function saveSession(sessionId: string, state: SessionState) {
+async function saveSession(sessionId: string, state: SessionState) {
   localSessions.set(sessionId, state, SOLVE_TTL_SEC);
-  redisCommand(['SET', `solve:${sessionId}`, JSON.stringify(state), 'EX', SOLVE_TTL_SEC], 800);
+  await redisCommand(['SET', `solve:${sessionId}`, JSON.stringify(state), 'EX', SOLVE_TTL_SEC], 350);
 }
 
-function deleteSession(sessionId: string) {
+async function deleteSession(sessionId: string) {
   localSessions.del(sessionId);
-  redisCommand(['DEL', `solve:${sessionId}`], 800);
+  await redisCommand(['DEL', `solve:${sessionId}`], 350);
 }
 
 export function solveSessionId(request: any): string {
   const ip = extractClientIp(request);
-  const ua = String(request?.headers?.['user-agent'] || '');
-  return createHash('sha1').update(`${ip}|${ua}`).digest('base64url').slice(0, 24);
+  const { browser } = parseUserAgent(String(request?.headers?.['user-agent'] || ''));
+  return createHash('sha1').update(`${ip}|${browser}`).digest('base64url').slice(0, 24);
 }
 
 function formatClean(value: any): string {
@@ -137,7 +137,7 @@ export async function evaluateSolve(
   if (!trimmed) return undefined;
 
   if (/^(?:solve\s+)?clear$/i.test(trimmed)) {
-    deleteSession(sessionId);
+    await deleteSession(sessionId);
     return { answer: 'Cleared calculation context', expression: 'clear', cleared: true, linesUsed: 0 };
   }
 
@@ -177,9 +177,9 @@ export async function evaluateSolve(
     // Don't double-add if the exact same expression was just committed.
     const prevCommitted = cappedCommitted[cappedCommitted.length - 1];
     const nextCommitted = prevCommitted?.raw === trimmed ? cappedCommitted : [...cappedCommitted, entry].slice(-MAX_LINES);
-    saveSession(sessionId, { committed: nextCommitted });
+    await saveSession(sessionId, { committed: nextCommitted });
   } else {
-    saveSession(sessionId, { committed: cappedCommitted, draft: entry });
+    await saveSession(sessionId, { committed: cappedCommitted, draft: entry });
   }
 
   recordRichHit('solve_engine');
