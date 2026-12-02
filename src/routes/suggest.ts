@@ -17,6 +17,7 @@ import cryptoAssets from "../suggestions/cryptoAssets.json";
 import ddgBangs from "../suggestions/ddg-bangs.json";
 import { getGoogleRichSuggestions, getRichSuggestions, featureIcon, commandIcon, plainText } from "../rich";
 import { UPSTREAM_TIMEOUT_MS } from "../providers/http";
+import { evaluateSolve, solveSessionId } from "../providers/solve";
 import { recordRichHit, recordSuggestMetrics } from "../telemetry";
 const resolver = new doh.DohResolver("https://1.1.1.1/dns-query");
 const bundledGeoDb = join(__dirname, "../GeoLite2-City.mmdb");
@@ -52,8 +53,8 @@ const PRIVATE_SUGGEST_CACHE = "private, no-store";
 const BANGS_VARY = "x-emu-bangs";
 const hasBangsCookie = (cookie: unknown) =>
   typeof cookie === "string" && cookie.split(";").some(part => part.trim().startsWith(`${BANG_COOKIE}=`));
-const suggestCacheControl = (request, results: unknown[]) =>
-  hasBangsCookie(request.headers?.cookie) || request.headers?.[BANGS_VARY] || results.length === 0
+const suggestCacheControl = (request, results: unknown[], isPrivate = false) =>
+  isPrivate || hasBangsCookie(request.headers?.cookie) || request.headers?.[BANGS_VARY] || results.length === 0
     ? PRIVATE_SUGGEST_CACHE
     : PUBLIC_SUGGEST_CACHE;
 
@@ -152,7 +153,7 @@ const header = (request.query?.client || 'chrome-omni')?.toLowerCase() === 'fire
     .type("text/javascript; charset=UTF-8")
     .send(`${header}${JSON.stringify(searchFormat)}`);
 };
-const fetchResult = async (signal: AbortSignal, request, results: any[], answerReady: () => void, meta: { bangIcon?: string } = {}) => {
+const fetchResult = async (signal: AbortSignal, request, results: any[], answerReady: () => void, meta: { bangIcon?: string; usedSolve?: boolean } = {}) => {
   warmCryptoPrices();
   const ax = axios.create({
     httpAgent, // httpAgent: httpAgent -> for non es6 syntax
@@ -215,6 +216,19 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
     const ddg = ddgBangs.find(b => b[0] === slug);
     if (ddg) meta.bangIcon = ddgIcon(ddg[2]);
   })().catch(() => {});
+
+  const solveTask = evaluateSolve(q || '', solveSessionId(request)).then(outcome => {
+    if (!outcome) return;
+    meta.usedSolve = true;
+    addToResults(outcome.cleared ? 'clear' : outcome.answer, "CALCULATOR", ["solve"], {
+      a: outcome.cleared ? 'SolveEngine session cleared' : `${outcome.expression}${outcome.linesUsed > 1 ? ` · ${outcome.linesUsed} lines in context` : ''}`,
+      dc: "#DE5833",
+      i: `https://${request.hostname}/icon/equal.svg`,
+      q: "",
+      t: outcome.answer,
+    }, 9500);
+    if (outcome.cleared || /[:;#]|\bprev\b/i.test(q || '')) answerReady();
+  }).catch(() => {});
 
   const richTask = getRichSuggestions(q, signal).then(richResults => {
     richResults.forEach((item, index) => {
@@ -354,14 +368,14 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
       })(),
     ]);
   })();
-  await Promise.allSettled([richTask, googleTask, braveTask, cryptoTask, legacyTask, bangIconTask]);
+  await Promise.allSettled([solveTask, richTask, googleTask, braveTask, cryptoTask, legacyTask, bangIconTask]);
 };
 const suggest: FastifyPluginAsync = async (fastify, opts): Promise<void> => {
   fastify.get("/suggest", async function (request: any, reply) {
     if (typeof request.query.q !== 'string') return reply.header("Cache-Control", PRIVATE_SUGGEST_CACHE).code(400).send({ error: 'q must be a string' });
     const controller = new AbortController();
     const results: any[] = [];
-    const meta: { bangIcon?: string } = {};
+    const meta: { bangIcon?: string; usedSolve?: boolean } = {};
     let deadline: ReturnType<typeof setTimeout>;
     const disconnected = () => controller.abort();
     reply.raw.once('close', disconnected);
@@ -385,7 +399,7 @@ const suggest: FastifyPluginAsync = async (fastify, opts): Promise<void> => {
         resultCount: results.length,
         queryLength: String(request.query.q || '').length,
       });
-      const cacheControl = suggestCacheControl(request, results);
+      const cacheControl = suggestCacheControl(request, results, Boolean(meta.usedSolve));
       reply.header("Cache-Control", cacheControl);
       if (cacheControl === PUBLIC_SUGGEST_CACHE) reply.header("Vary", BANGS_VARY);
       return sendReply(request, withBangIcon(request, results, meta.bangIcon), reply);

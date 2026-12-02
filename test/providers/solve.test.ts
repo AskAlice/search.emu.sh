@@ -1,0 +1,72 @@
+import { test } from 'tap';
+import { clearLocalSolveSessions, evaluateSolve, SOLVE_TTL_MS, splitSolveLines } from '../../src/providers/solve';
+
+test('splitSolveLines splits on ; outside brackets and quotes', async t => {
+  t.same(
+    splitSolveLines(':price = £320,000; :deposit = £32,000;:loan = price - deposit'),
+    [':price = £320,000', ':deposit = £32,000', ':loan = price - deposit']
+  );
+  t.same(
+    splitSolveLines('[1, 2; 3, 4] * [5, 6; 7, 8]'),
+    ['[1, 2; 3, 4] * [5, 6; 7, 8]']
+  );
+});
+
+test('multi-step freelance week tags and rates work across queries in one session', async t => {
+  clearLocalSolveSessions();
+  const sid = 'sess-freelance';
+  const t0 = 1_700_000_000_000;
+
+  // Simulate typing forward in omnibox (prefix edits replace draft without double-counting)
+  await evaluateSolve('6h', sid, { now: t0 });
+  const r1 = await evaluateSolve('6h00m #client-a', sid, { now: t0 + 500 });
+  t.equal(r1?.answer, '360 minutes');
+
+  const r2 = await evaluateSolve('3h30m #client-a', sid, { now: t0 + 2000 });
+  t.equal(r2?.answer, '210 minutes');
+
+  const r3 = await evaluateSolve('total of #client-a in hours at $65/hour', sid, { now: t0 + 4000 });
+  t.equal(r3?.answer, '$617.50');
+
+  const prev = await evaluateSolve('prev', sid, { now: t0 + 5000 });
+  t.equal(prev?.answer, '$617.50');
+});
+
+test('variables, semicolon newlines, prev, clear, and 3-minute expiry', async t => {
+  clearLocalSolveSessions();
+  const sid = 'sess-house';
+  const t0 = 1_700_000_000_000;
+
+  // Single semicolon-delimited query
+  const oneShot = await evaluateSolve(':price = £320,000; :deposit = £32,000;:loan = price - deposit', 'sess-oneshot', { now: t0 });
+  t.equal(oneShot?.answer, '£288,000.00');
+
+  // Separate queries in one session
+  await evaluateSolve(':price = £320,000', sid, { now: t0 });
+  await evaluateSolve(':deposit = £32,000', sid, { now: t0 + 1000 });
+  const loan = await evaluateSolve(':loan = price - deposit', sid, { now: t0 + 2000 });
+  t.equal(loan?.answer, '£288,000.00');
+
+  // Another session is isolated
+  const isolated = await evaluateSolve('prev', 'sess-other', { now: t0 + 2500 });
+  t.equal(isolated, undefined);
+
+  // `clear` wipes context
+  const cleared = await evaluateSolve('clear', sid, { now: t0 + 3000 });
+  t.equal(cleared?.cleared, true);
+  const afterClear = await evaluateSolve('prev', sid, { now: t0 + 4000 });
+  t.equal(afterClear, undefined);
+
+  // 3-minute expiry
+  await evaluateSolve(':x = 42', sid, { now: t0 + 10_000 });
+  const expired = await evaluateSolve('x + 1', sid, { now: t0 + 10_000 + SOLVE_TTL_MS + 1 });
+  t.equal(expired, undefined);
+});
+
+test('skips plain searches, bangs, IPs, bare numbers, and hex colors', async t => {
+  clearLocalSolveSessions();
+  const sid = 'sess-skip';
+  for (const q of ['hello world', 'brad pitt', '!orders cable', '8.8.8.8', '1730000000', '#de5833', '42']) {
+    t.equal(await evaluateSolve(q, sid), undefined, `should skip ${q}`);
+  }
+});

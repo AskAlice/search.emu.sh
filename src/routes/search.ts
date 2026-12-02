@@ -6,6 +6,7 @@ import https from "https";
 import redirectBody from "../redirectBody";
 import { getBangs, bangDestination } from "../suggestions";
 import { getRichSuggestions } from "../rich";
+import { evaluateSolve, solveSessionId } from "../providers/solve";
 import { recordSearchMetrics } from "../telemetry";
 const httpAgent = new http.Agent({ keepAlive: true });
 const httpsAgent = new https.Agent({ keepAlive: true });
@@ -38,6 +39,9 @@ const search: FastifyPluginAsync = async (fastify, opts): Promise<void> => {
       if (destination) {
         recordSearchMetrics({ engine: custom.name === 'orders' ? 'orders' : custom.name === 'redirect' ? 'redirect' : 'custom_bang', bang: custom.name, hasBang: true, source });
         return reply.header('Cache-Control', 'private, no-store').redirect(destination);
+      }
+      if (searchRegex.groups.hasBang !== "!") {
+        await evaluateSolve(request.query.q, solveSessionId(request), { commit: true }).catch(() => undefined);
       }
       const richResult = (await getRichSuggestions(request.query.q)).find((item) => item.suggestion.startsWith("!redirect "));
       if (richResult) {

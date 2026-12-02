@@ -73,20 +73,21 @@
     "ping": "^0.4.1",
     "protobufjs": "^7.2.4",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "solve-engine": "^2.44.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
     "@types/tap": "^15.0.0",
+    "@vitejs/plugin-react": "6.1.2",
     "concurrently": "^6.0.0",
     "fastify-tsconfig": "^1.0.1",
     "protobufjs-cli": "^1.1.1",
     "tap": "^15.0.9",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3",
-    "@types/react": "19.3.0",
-    "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.1.2",
     "unocss": "66.12.0",
     "vite": "8.3.5"
   }
