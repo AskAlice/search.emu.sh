@@ -207,8 +207,9 @@ VALUES (8195,
 
 Open **Custom bangs** on the frontend to edit, add, or remove shortcuts, then save.
 The initial list comes from `src/suggestions.ts`, including `!orders` and its `!o` alias:
-`!orders [site] <query>` searches order history, where site is `amazon`/`az`/`a` or
-`ebay`/`eb`/`e`; no site word means Amazon.
+`!orders [site] <query>` searches order history on `amazon`/`az`/`a` or `ebay`/`eb`/`e`
+(and opens the order list for `aliexpress`/`ali`, `temu`, `walmart`/`wm`, `target`, `bestbuy`/`bb`,
+`costco`, `newegg`/`ne`, `homedepot`/`hd`, and `etsy`); no site word defaults to Amazon.
 Use `~QUERYHERE~` in a URL template; search text is URL encoded. Restore defaults
 loads the built-in list into the editor; save to apply it.
 

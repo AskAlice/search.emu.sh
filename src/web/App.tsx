@@ -158,6 +158,30 @@ export default function App() {
   const [activeIndex, setActiveIndex] = useState(-1)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
+  const sessionRef = useRef({ startedAt: Date.now(), engaged: false, sent: false, events: {} as Record<string, number> })
+  const trackEvent = (name: string) => {
+    sessionRef.current.engaged = true
+    sessionRef.current.events[name] = (sessionRef.current.events[name] || 0) + 1
+  }
+
+  useEffect(() => {
+    const sendSession = () => {
+      const s = sessionRef.current
+      if (s.sent) return
+      s.sent = true
+      const payload = JSON.stringify({ durationMs: Math.max(0, Date.now() - s.startedAt), engaged: s.engaged, events: s.events })
+      try {
+        if (navigator.sendBeacon) navigator.sendBeacon(`${API_BASE}/telemetry`, payload)
+      } catch { /* ignore telemetry errors */ }
+    }
+    const onVisibility = () => { if (document.visibilityState === 'hidden') sendSession() }
+    window.addEventListener('pagehide', sendSession)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('pagehide', sendSession)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
 
   useEffect(() => {
     const value = query.trimStart()
@@ -219,22 +243,27 @@ export default function App() {
   const current = rows[activeIndex] ?? rows[0]
 
   const change = (value: string) => {
+    if (value.trim()) trackEvent('query_typed')
     setQuery(value)
     setActiveIndex(-1)
     setNote(previous => (previous.text ? { ...previous, text: '' } : previous))
   }
   const fill = (value: string) => {
+    trackEvent('starter_clicked')
     change(value)
     setNote(previous => ({ text: `Completed “${value.trim()}”. Keep typing or press Enter.`, count: previous.count + 1 }))
     inputRef.current?.focus()
   }
   const runSearch = (value: string) => {
     const term = value.trim()
-    if (term) window.location.assign(`${API_BASE}/search?q=${encodeURIComponent(term)}`)
+    if (term) {
+      trackEvent('search_submitted')
+      window.location.assign(`${API_BASE}/search?q=${encodeURIComponent(term)}`)
+    }
   }
   const run = (row: Row | undefined) => {
     if (!row) runSearch(query)
-    else if (row.suggestion) runSearch(row.value)
+    else if (row.suggestion) { trackEvent('suggestion_selected'); runSearch(row.value) }
     else fill(row.value)
   }
 

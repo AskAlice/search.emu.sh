@@ -17,6 +17,7 @@ import cryptoAssets from "../suggestions/cryptoAssets.json";
 import ddgBangs from "../suggestions/ddg-bangs.json";
 import { getGoogleRichSuggestions, getRichSuggestions, featureIcon, commandIcon, plainText } from "../rich";
 import { UPSTREAM_TIMEOUT_MS } from "../providers/http";
+import { recordRichHit, recordSuggestMetrics } from "../telemetry";
 const resolver = new doh.DohResolver("https://1.1.1.1/dns-query");
 const bundledGeoDb = join(__dirname, "../GeoLite2-City.mmdb");
 const geoDbPath = existsSync(bundledGeoDb) ? bundledGeoDb : "./src/GeoLite2-City.mmdb";
@@ -179,6 +180,7 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
 
   const googleQuery = bangQuery ? search || "" : searchingBang ? search : q;
   const googleTask = getGoogleRichSuggestions(googleQuery, bangQuery ? bangSlug : undefined, signal, request.query, bangQuery ? q.length - googleQuery.length : 0).then(googleResults => {
+    if (googleResults.length) recordRichHit('google');
     googleResults.forEach((item) => addToResults(item.suggestion, item.type || "QUERY", item.subtypes || [], {
       a: item.annotation,
       dc: item.dominantColor || "",
@@ -193,6 +195,7 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
   }).catch(() => {});
 
   const braveTask = braveSuggestions(googleQuery, bangQuery ? bangSlug : undefined, signal, request.query).then(items => {
+    if (items.length) recordRichHit('brave');
     for (const item of items) {
       const icon = featureIcon(item);
       addToResults(item.suggestion, item.type || 'QUERY', [], {
@@ -224,6 +227,7 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
       t: item.title,
     }, item.relevance ?? 7000 - index);
     });
+    if (richResults.length) recordRichHit('rich');
     if (richResults.length && !bangQuery) answerReady();
   }).catch(() => {});
   getBangs(request.headers.cookie).forEach(s => {
@@ -363,13 +367,24 @@ const suggest: FastifyPluginAsync = async (fastify, opts): Promise<void> => {
     reply.raw.once('close', disconnected);
     let answerReady: () => void;
     const decisiveAnswer = new Promise<void>(resolve => { answerReady = resolve; });
+    let timedOut = false;
     try {
       await Promise.race([
         fetchResult(controller.signal, request, results, answerReady, meta).catch(() => {}),
         decisiveAnswer,
-        new Promise<void>(resolve => { deadline = setTimeout(resolve, 700); }),
+        new Promise<void>(resolve => { deadline = setTimeout(() => { timedOut = true; resolve(); }, 700); }),
       ]);
       controller.abort();
+      const client = request.query?.type === 'json' || request.query?.format === 'json' ? 'web'
+        : String(request.query?.client || 'chrome-omni').toLowerCase().slice(0, 24);
+      recordSuggestMetrics({
+        client,
+        format: request.query?.type === 'json' || request.query?.format === 'json' ? 'json' : 'omni',
+        hasBang: String(request.query.q || '').trimStart().startsWith('!'),
+        timedOut,
+        resultCount: results.length,
+        queryLength: String(request.query.q || '').length,
+      });
       const cacheControl = suggestCacheControl(request, results);
       reply.header("Cache-Control", cacheControl);
       if (cacheControl === PUBLIC_SUGGEST_CACHE) reply.header("Vary", BANGS_VARY);

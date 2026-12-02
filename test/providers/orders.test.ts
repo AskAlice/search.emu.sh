@@ -8,6 +8,11 @@ test('!orders picks the shop from the first word, defaulting to Amazon', async t
   t.match(ordersUrl('eb shoes'), /^https:\/\/www\.ebay\.com\/mye\/myebay\/v2\/purchase\?.*&q=shoes$/);
   t.match(ordersUrl('EBAY.com red shoes'), /&q=red%20shoes$/);
   t.equal(ordersUrl('e'), 'https://www.ebay.com/mye/myebay/purchase');
+  t.equal(ordersUrl('ali cable'), 'https://www.aliexpress.com/p/order/index.html');
+  t.equal(ordersUrl('temu'), 'https://www.temu.com/bgt_orders.html');
+  t.equal(ordersUrl('wm'), 'https://www.walmart.com/orders');
+  t.equal(ordersUrl('target'), 'https://www.target.com/orders');
+  t.equal(ordersUrl('etsy'), 'https://www.etsy.com/your/purchases');
   t.equal(ordersUrl(''), 'https://www.amazon.com/your-orders/orders');
   t.equal(ordersUrl('eastern shoes'), 'https://www.amazon.com/your-orders/search?search=eastern%20shoes', 'only an exact site word switches shop');
 });

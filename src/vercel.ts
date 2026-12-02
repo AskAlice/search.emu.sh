@@ -1,6 +1,9 @@
 import Fastify, { FastifyInstance } from 'fastify'
 import type { IncomingMessage, ServerResponse } from 'http'
 import { app } from './plugin'
+import { flushTelemetry, initTelemetry } from './telemetry'
+
+initTelemetry()
 
 // Boot inside a request, not at module load: Vercel can freeze an instance mid-boot, and the plugin
 // timer then fires on thaw. A failed boot is dropped so the next request starts a fresh instance
@@ -12,6 +15,16 @@ const boot = () => (booting ??= (async () => {
   return fastify
 })().catch(error => { booting = undefined; throw error }))
 
+function scheduleFlush() {
+  const promise = flushTelemetry()
+  const waitUntil = (globalThis as any)[Symbol.for('@vercel/request-context')]?.get()?.waitUntil
+  if (typeof waitUntil === 'function') {
+    waitUntil(promise)
+    return undefined
+  }
+  return promise
+}
+
 export default async function handler(request: IncomingMessage, response: ServerResponse) {
   const fastify = await boot()
   await new Promise<void>((resolve, reject) => {
@@ -20,4 +33,6 @@ export default async function handler(request: IncomingMessage, response: Server
     response.once('error', reject)
     fastify.server.emit('request', request, response)
   })
+  const pending = scheduleFlush()
+  if (pending) await pending
 }

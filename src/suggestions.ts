@@ -25,7 +25,7 @@ suggestions.push(
     ["o"],
     `https://www.amazon.com/your-orders/search?search=${search}`,
     "amazon-32.jpg",
-    "Order history: !orders [amazon|ebay] <query>"
+    "Order history: !orders [site] <query>"
   )
 );
 
@@ -66,16 +66,26 @@ export function getBangs(cookie = ''): CustomBang[] {
 }
 
 // "!orders <site> <query>": the first word picks the shop; anything else searches Amazon orders.
+// Empty search template means the shop's order search is client-side only (no URL query param) so it opens the orders list.
 const ORDER_SITES: [string[], string, string][] = [
   [['amazon', 'amazon.com', 'amz', 'az', 'a'], 'https://www.amazon.com/your-orders/search?search=', 'https://www.amazon.com/your-orders/orders'],
   [['ebay', 'ebay.com', 'eb', 'e'], 'https://www.ebay.com/mye/myebay/v2/purchase?page=1&mp=purchase-search-module-v2&type=v2&pg=purchase&q=', 'https://www.ebay.com/mye/myebay/purchase'],
+  [['aliexpress', 'aliexpress.com', 'ali', 'ae'], '', 'https://www.aliexpress.com/p/order/index.html'],
+  [['temu', 'temu.com'], '', 'https://www.temu.com/bgt_orders.html'],
+  [['walmart', 'walmart.com', 'wm'], '', 'https://www.walmart.com/orders'],
+  [['target', 'target.com'], '', 'https://www.target.com/orders'],
+  [['bestbuy', 'bestbuy.com', 'bb'], '', 'https://www.bestbuy.com/profile/ss/orders'],
+  [['costco', 'costco.com'], '', 'https://www.costco.com/OrderStatusCmd'],
+  [['newegg', 'newegg.com', 'ne'], '', 'https://secure.newegg.com/orders/list'],
+  [['homedepot', 'homedepot.com', 'hd'], '', 'https://www.homedepot.com/myaccount/purchase-history'],
+  [['etsy', 'etsy.com'], '', 'https://www.etsy.com/your/purchases'],
 ];
 export function ordersUrl(query: string): string {
   const [first, ...rest] = query.trim().split(/\s+/);
   const site = ORDER_SITES.find(([names]) => names.includes(first?.toLowerCase()));
   const [, search, list] = site || ORDER_SITES[0];
   const text = (site ? rest.join(' ') : query).trim();
-  return text ? search + encodeURIComponent(text) : list;
+  return text && search ? search + encodeURIComponent(text) : list;
 }
 
 export function bangDestination(bang: CustomBang, query: string): string | undefined {

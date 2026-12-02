@@ -6,6 +6,7 @@ import https from "https";
 import redirectBody from "../redirectBody";
 import { getBangs, bangDestination } from "../suggestions";
 import { getRichSuggestions } from "../rich";
+import { recordSearchMetrics } from "../telemetry";
 const httpAgent = new http.Agent({ keepAlive: true });
 const httpsAgent = new https.Agent({ keepAlive: true });
 const ax = axios.create({
@@ -31,15 +32,21 @@ const search: FastifyPluginAsync = async (fastify, opts): Promise<void> => {
     if (!request.query?.q) {
       return reply.code(302).header("Location", "/");
     } else {
+      const source: 'web' | 'omnibox' = /search\.emu\.sh/i.test(String(request.headers?.referer || '')) ? 'web' : 'omnibox';
       const custom = searchRegex.groups.hasBang === "!" && getBangs(request.headers.cookie).find(s => s.aliases.includes(bang));
       const destination = custom && bangDestination(custom, search);
-      if (destination) return reply.header('Cache-Control', 'private, no-store').redirect(destination);
+      if (destination) {
+        recordSearchMetrics({ engine: custom.name === 'orders' ? 'orders' : custom.name === 'redirect' ? 'redirect' : 'custom_bang', bang: custom.name, hasBang: true, source });
+        return reply.header('Cache-Control', 'private, no-store').redirect(destination);
+      }
       const richResult = (await getRichSuggestions(request.query.q)).find((item) => item.suggestion.startsWith("!redirect "));
       if (richResult) {
+        recordSearchMetrics({ engine: 'rich_redirect', bang: 'none', hasBang: false, source });
         return reply.type("text/html; charset=UTF-8").header("Referrer-Policy", "origin").send(redirectBody(richResult.suggestion.slice(10)));
       }
       let hasBang = searchRegex.groups.hasBang === "!" ? true : false;
       if (hasBang) {
+        recordSearchMetrics({ engine: 'duckduckgo', bang: bang || 'unknown', hasBang: true, source });
         const a = newBang([true, hasBang], `https://duckduckgo.com/?q=${encodeURIComponent(request.query.q)}`);
         if (typeof a === typeof reply) {
           return a;
@@ -49,12 +56,14 @@ const search: FastifyPluginAsync = async (fastify, opts): Promise<void> => {
 
       if (!hasBang) {
         if (!privatelySearch) {
+          recordSearchMetrics({ engine: 'google', bang: 'none', hasBang: false, source });
           const a = newBang([false, hasBang], `https://google.com/search?q=${encodeURIComponent(request.query.q)}`);
           if (typeof a === typeof reply) {
             return a;
           }
         }
         // DuckDuckGo
+        recordSearchMetrics({ engine: 'duckduckgo', bang: 'none', hasBang: false, source });
         const b = newBang([true, hasBang || privatelySearch], `https://duckduckgo.com/?q=${encodeURIComponent(request.query.q)}`);
         if (typeof b === typeof reply) {
           return b;
