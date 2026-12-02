@@ -23,9 +23,9 @@ suggestions.push(
   new Suggestion(
     "orders",
     ["o"],
-    `https://smile.amazon.com/gp/your-account/order-history/ref=ppx_yo_dt_b_search?opt=ab&search=${search}`,
+    `https://www.amazon.com/your-orders/search?search=${search}`,
     "amazon-32.jpg",
-    "Amazon Orders"
+    "Order history: !orders [amazon|ebay] <query>"
   )
 );
 
@@ -65,7 +65,22 @@ export function getBangs(cookie = ''): CustomBang[] {
   return suggestions;
 }
 
+// "!orders <site> <query>": the first word picks the shop; anything else searches Amazon orders.
+const ORDER_SITES: [string[], string, string][] = [
+  [['amazon', 'amazon.com', 'amz', 'az', 'a'], 'https://www.amazon.com/your-orders/search?search=', 'https://www.amazon.com/your-orders/orders'],
+  [['ebay', 'ebay.com', 'eb', 'e'], 'https://www.ebay.com/mye/myebay/v2/purchase?page=1&mp=purchase-search-module-v2&type=v2&pg=purchase&q=', 'https://www.ebay.com/mye/myebay/purchase'],
+];
+export function ordersUrl(query: string): string {
+  const [first, ...rest] = query.trim().split(/\s+/);
+  const site = ORDER_SITES.find(([names]) => names.includes(first?.toLowerCase()));
+  const [, search, list] = site || ORDER_SITES[0];
+  const text = (site ? rest.join(' ') : query).trim();
+  return text ? search + encodeURIComponent(text) : list;
+}
+
 export function bangDestination(bang: CustomBang, query: string): string | undefined {
+  // Built-in !orders only (old cookies still hold the smile.amazon.com URL); a user's own !orders URL wins.
+  if (bang.name === 'orders' && /^https:\/\/(www|smile)\.amazon\.com\//.test(bang.url)) return ordersUrl(query);
   try {
     const value = bang.url === '~QUERYHERE~' ? query : bang.url.split('~QUERYHERE~').join(encodeURIComponent(query));
     const url = new URL(value);

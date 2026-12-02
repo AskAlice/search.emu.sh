@@ -206,7 +206,9 @@ VALUES (8195,
 ### Per-browser custom bangs
 
 Open **Custom bangs** on the frontend to edit, add, or remove shortcuts, then save.
-The initial list comes from `src/suggestions.ts`, including `!orders` and its `!o` alias.
+The initial list comes from `src/suggestions.ts`, including `!orders` and its `!o` alias:
+`!orders [site] <query>` searches order history, where site is `amazon`/`az`/`a` or
+`ebay`/`eb`/`e`; no site word means Amazon.
 Use `~QUERYHERE~` in a URL template; search text is URL encoded. Restore defaults
 loads the built-in list into the editor; save to apply it.
 
