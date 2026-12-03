@@ -132,6 +132,8 @@ test('solve bangs translate to SolveEngine syntax cleanly', async t => {
     ['!contrast #ffffff,#767676', '4.54'],
     ['!contrast #ffffff, #767676', '4.54'],
     ['!contrast #ffffff #767676', '4.54'],
+    ['!wcag #ffffff #000000', 'AAA'],
+    ['!wcag #ffffff,#767676', 'AA'],
     ['!readable #3366cc', '#ffffff'],
     ['!mix #ff0000,#0000ff', '#800080'],
     ['!lighten #3366cc 20', '#85a3e0'],

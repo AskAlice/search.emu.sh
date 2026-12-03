@@ -261,6 +261,7 @@ export function expandSolveBang(raw: string): { expr?: string; direct?: string; 
 
     // Colors & Accessibility
     case 'contrast': return args.length >= 2 ? { expr: `contrast(${args[0]}, ${args[1]})`, label: `!contrast ${args[0]} ${args[1]}` } : undefined;
+    case 'wcag': return args.length >= 2 ? { expr: `wcagLevel(${args[0]}, ${args[1]})`, label: `!wcag ${args[0]} ${args[1]}` } : undefined;
     case 'readable': return { expr: `readable(${args[0]})`, label: `!readable ${args[0]}` };
     case 'mix': return args.length >= 2 ? { expr: `mix(${args[0]}, ${args[1]})`, label: `!mix ${args[0]} ${args[1]}` } : undefined;
     case 'lighten': return args.length >= 2 ? { expr: `lighten(${args[0]}, ${withPct(args[1])})`, label: `!lighten ${args[0]} ${withPct(args[1])}` } : undefined;
