@@ -102,7 +102,8 @@ const sendReply = (request, results, reply) => {
   const slots = new Map<string, number>();
   const deduped: any[] = [];
   for (const item of results) {
-    const key = item.suggestion.toLowerCase(), slot = slots.get(key);
+    const key = item.suggestion.toLowerCase() + (item[suggestType] === 'CALCULATOR' ? '\0calc' : '');
+    const slot = slots.get(key);
     if (slot === undefined) { slots.set(key, deduped.length); deduped.push(item); }
     else if (richness(item) > richness(deduped[slot])) deduped[slot] = { ...item, [suggestRelevance]: deduped[slot][suggestRelevance] };
   }
@@ -221,14 +222,15 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
     if (!outcome) return;
     meta.usedSolve = true;
     const isJson = request?.query?.type === "json" || request?.query?.format === "json";
-    addToResults(outcome.cleared ? 'clear' : outcome.answer, "ENTITY", isJson ? ["solve"] : [512, 433], {
+    const display = outcome.cleared ? outcome.answer : `= ${outcome.answer}`;
+    addToResults(outcome.cleared ? 'clear' : display, "ENTITY", isJson ? ["solve"] : [512, 433], {
       a: outcome.cleared ? 'SolveEngine session cleared' : `${outcome.expression}${outcome.contextSummary ? ` · ${outcome.contextSummary}` : ''}`,
       dc: "#DE5833",
       i: `https://${request.hostname}/icon/equal.svg`,
       q: "",
-      t: outcome.answer,
+      t: display,
     }, 9500);
-    if (outcome.cleared || /[:;#]|\bprev\b/i.test(q || '')) answerReady();
+    if (outcome.cleared) answerReady();
   }).catch(() => {});
 
   const richTask = getRichSuggestions(q, signal).then(richResults => {
