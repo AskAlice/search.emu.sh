@@ -100,3 +100,31 @@ test('extracts Colour swatches and Chart xy JSON arrays', async t => {
   t.same(parsed[0], [-3, 9]);
   t.same(parsed[parsed.length - 1], [3, 9]);
 });
+
+test('solve bangs translate to SolveEngine syntax cleanly', async t => {
+  clearLocalSolveSessions();
+  const cases: [string, string][] = [
+    ['!hosts 192.168.1.0/24', '254'],
+    ['!network 2001:db8:85a3::8a2e:370:7334/64', '2001:db8:85a3::'],
+    ['!upper hello world', 'HELLO WORLD'],
+    ['!lower HELLO WORLD', 'hello world'],
+    ['!length hello world', '11'],
+    ['!words the quick brown fox', '4'],
+    ['!reverse hello', 'olleh'],
+    ['!trim   spaced out  ', 'spaced out'],
+    ['!replace a @ banana', 'b@n@n@'],
+    ['!title the lord of the rings', 'The Lord Of The Rings'],
+    ['!camel hello_world foo-bar', 'helloWorldFooBar'],
+    ['!bmi 70 kg 175 cm', '22.86'],
+    ['!pace 10 km 50 min', '5:00 /km'],
+    ['!base64 hello', 'aGVsbG8='],
+    ['!base64 decode aGVsbG8=', 'hello'],
+    ['!number 0xFF', '255'],
+    ['!number deadbeef', '3,735,928,559'],
+    ['!hex 255', '0xFF'],
+  ];
+  for (const [q, expected] of cases) {
+    const res = await evaluateSolve(q, 'sess-bangs');
+    t.equal(res?.answer, expected, q);
+  }
+});

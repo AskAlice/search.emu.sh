@@ -228,16 +228,16 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
     const lastColor = outcome.colors?.[outcome.colors.length - 1];
     const display = outcome.cleared ? outcome.answer
       : singleChart ? singleChart.pointsJson
-      : singleColor ? `= ${singleColor.hex} · ${singleColor.rgb}`
-      : `= ${outcome.answer}`;
+      : singleColor ? `${singleColor.hex} · ${singleColor.rgb}`
+      : outcome.answer;
     const annotation = outcome.cleared ? 'SolveEngine session cleared'
       : singleChart ? `${singleChart.label} (${singleChart.count} points)${outcome.contextSummary ? ` · ${outcome.contextSummary}` : ''}`
       : singleColor ? `${singleColor.hsl} · ${outcome.expression}`
       : `${outcome.expression}${outcome.contextSummary ? ` · ${outcome.contextSummary}` : ''}`;
     addToResults(outcome.cleared ? 'clear' : singleChart ? singleChart.pointsJson : singleColor ? `!redirect https://coolors.co/${singleColor.hex.slice(1)}` : display, "ENTITY", subtypes, {
       a: annotation,
-      dc: lastColor ? lastColor.hex : "#DE5833",
-      i: lastColor ? `https://${request.hostname}/color/${lastColor.hex.slice(1)}.svg` : `https://${request.hostname}/icon/equal.svg`,
+      dc: lastColor ? lastColor.hex : "#424242",
+      i: lastColor ? `https://${request.hostname}/color/${lastColor.hex.slice(1)}.svg` : `https://${request.hostname}/icon/chromium/equal.svg`,
       q: "",
       t: display,
     }, 9500);

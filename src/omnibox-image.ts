@@ -22,6 +22,8 @@ export function omniboxImage(raw: string | undefined, host: string): string | un
   if (url.host === host) {
     const chromium = url.pathname.match(/^\/icon\/chromium\/(\w+)\.svg$/);
     if (chromium) return `https://${host}/icons/chromium/${chromium[1]}.png`;
+    const swatch = url.pathname.match(/^\/color\/([0-9a-f]{3}|[0-9a-f]{6})\.svg$/i);
+    if (swatch) return `https://${host}/color/${swatch[1].toUpperCase()}.png`;
     const glyph = url.pathname.match(/^\/icon\/([^/]+)\.svg$/);
     if (glyph) return `https://${host}/icons/glyph/${glyph[1].toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'EMU'}.png`;
     return url.href;
