@@ -17,6 +17,7 @@ t.test('Google, crypto/cache, DNS, geolocation, bangs, and calculator providers'
   axios.defaults.adapter = async config => {
     let data: any;
     if (config.url!.includes('google.com')) data = JSON.stringify(['query', ['google fixture'], [], [], { 'google:suggesttype': ['QUERY'], 'google:suggestdetail': [{ 'google:suggesttemplate': template }] }]);
+    else if (config.url!.includes('api.coinbase.com')) { prices++; data = { data: { currency: 'USD', rates: { BTC: String(1 / 20000), DOGE: String(1 / 0.123456), SOL: String(1 / 150) } } }; }
     else if (config.url!.includes('coingecko.com')) { prices++; data = { btc: { usd: 20000 }, doge: { usd: 0.123456 }, sol: { usd: 150 } }; }
     else if (config.url!.includes('api.duckduckgo.com')) data = {};
     else if (config.url!.includes('duckduckgo.com/ac')) data = [{ phrase: '!npm', snippet: 'npm', image: 'https://example.com/npm.png' }];
