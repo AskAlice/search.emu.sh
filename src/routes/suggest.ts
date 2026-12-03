@@ -222,14 +222,40 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
     if (!outcome) return;
     meta.usedSolve = true;
     const isJson = request?.query?.type === "json" || request?.query?.format === "json";
-    const display = outcome.cleared ? outcome.answer : `= ${outcome.answer}`;
-    addToResults(outcome.cleared ? 'clear' : display, "ENTITY", isJson ? ["solve"] : [512, 433], {
-      a: outcome.cleared ? 'SolveEngine session cleared' : `${outcome.expression}${outcome.contextSummary ? ` · ${outcome.contextSummary}` : ''}`,
-      dc: "#DE5833",
-      i: `https://${request.hostname}/icon/equal.svg`,
+    const subtypes = isJson ? ["solve"] : [512, 433];
+    const singleColor = outcome.colors?.length === 1 && outcome.linesUsed === 1 ? outcome.colors[0] : undefined;
+    const singleChart = outcome.chart && !outcome.expression.includes(' ; ') ? outcome.chart : undefined;
+    const lastColor = outcome.colors?.[outcome.colors.length - 1];
+    const display = outcome.cleared ? outcome.answer
+      : singleChart ? singleChart.pointsJson
+      : singleColor ? `= ${singleColor.hex} · ${singleColor.rgb}`
+      : `= ${outcome.answer}`;
+    const annotation = outcome.cleared ? 'SolveEngine session cleared'
+      : singleChart ? `${singleChart.label} (${singleChart.count} points)${outcome.contextSummary ? ` · ${outcome.contextSummary}` : ''}`
+      : singleColor ? `${singleColor.hsl} · ${outcome.expression}`
+      : `${outcome.expression}${outcome.contextSummary ? ` · ${outcome.contextSummary}` : ''}`;
+    addToResults(outcome.cleared ? 'clear' : singleChart ? singleChart.pointsJson : singleColor ? `!redirect https://coolors.co/${singleColor.hex.slice(1)}` : display, "ENTITY", subtypes, {
+      a: annotation,
+      dc: lastColor ? lastColor.hex : "#DE5833",
+      i: lastColor ? `https://${request.hostname}/color/${lastColor.hex.slice(1)}.svg` : `https://${request.hostname}/icon/equal.svg`,
       q: "",
       t: display,
     }, 9500);
+    // For multi-expression queries with colors, emit a dedicated color swatch row for each color.
+    if (outcome.colors && !singleColor) {
+      const seen = new Set<string>();
+      outcome.colors.forEach((c, idx) => {
+        if (seen.has(c.hex)) return;
+        seen.add(c.hex);
+        addToResults(`!redirect https://coolors.co/${c.hex.slice(1)}`, "ENTITY", subtypes, {
+          a: `${c.hsl} · ${c.expression}`,
+          dc: c.hex,
+          i: `https://${request.hostname}/color/${c.hex.slice(1)}.svg`,
+          q: "",
+          t: `${c.hex} · ${c.rgb}`,
+        }, 9400 - idx);
+      });
+    }
     if (outcome.cleared) answerReady();
   }).catch(() => {});
 

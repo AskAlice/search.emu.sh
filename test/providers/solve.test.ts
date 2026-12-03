@@ -82,3 +82,21 @@ test('skips plain searches, bangs, IPs, bare numbers, and hex colors', async t =
     t.equal(await evaluateSolve(q, sid), undefined, `should skip ${q}`);
   }
 });
+
+test('extracts Colour swatches and Chart xy JSON arrays', async t => {
+  clearLocalSolveSessions();
+  const col = await evaluateSolve('lighten(#3366cc, 20%)', 'sess-color');
+  t.equal(col?.colors?.[0]?.hex, '#85A3E0');
+  t.equal(col?.colors?.[0]?.rgb, 'rgb(133, 163, 224)');
+  t.match(col?.colors?.[0]?.hsl, /^hsl\(/);
+
+  const multiCol = await evaluateSolve('lighten(#3366cc, 20%); mix(#ff0000, #0000ff); contrast(#ffffff, #000000)', 'sess-multicolor');
+  t.same(multiCol?.colors?.map((c) => c.hex), ['#85A3E0', '#800080']);
+
+  const chart = await evaluateSolve('plot x^2 from -3 to 3', 'sess-plot');
+  t.ok(chart?.chart, 'returns chart metadata');
+  const parsed = JSON.parse(chart!.answer);
+  t.ok(Array.isArray(parsed) && parsed.length > 10, 'answer is JSON array of [x, y] points');
+  t.same(parsed[0], [-3, 9]);
+  t.same(parsed[parsed.length - 1], [3, 9]);
+});

@@ -2,6 +2,7 @@ import axios from 'axios';
 import { createHash } from 'crypto';
 import NodeCache from 'node-cache';
 import { createEngine, formatValue, ValueType } from 'solve-engine';
+import { hexToRgbHsl } from '../rich';
 import { extractClientIp, parseUserAgent, recordRichHit } from '../telemetry';
 
 export const SOLVE_TTL_MS = 3 * 60 * 1000;
@@ -12,12 +13,17 @@ const REDIS_TIMEOUT_MS = 150;
 type Entry = { lines: string[]; raw: string; ts: number };
 type SessionState = { committed: Entry[]; draft?: Entry };
 
+export type SolveColor = { hex: string; rgb: string; hsl: string; expression: string };
+export type SolveChart = { label: string; pointsJson: string; count: number };
+
 export type SolveOutcome = {
   answer: string;
   expression: string;
   cleared?: boolean;
   linesUsed: number;
   contextSummary: string;
+  colors?: SolveColor[];
+  chart?: SolveChart;
 };
 
 const localSessions = new NodeCache({ stdTTL: SOLVE_TTL_SEC, checkperiod: 30, useClones: true, maxKeys: 2000 });
@@ -128,6 +134,36 @@ function formatClean(value: any): string {
   return formatValue(value).replace(/^=\s*/, '').trim();
 }
 
+function colourToSolveColor(value: any, expression: string): SolveColor | undefined {
+  const { r, g, b } = value?.value ?? {};
+  if (![r, g, b].every((n) => typeof n === 'number' && Number.isFinite(n))) return undefined;
+  const toHex = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0').toUpperCase();
+  const hex = `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+  const parsed = hexToRgbHsl(hex);
+  if (!parsed) return undefined;
+  return {
+    hex: parsed.hex,
+    rgb: `rgb(${parsed.rgb.join(', ')})`,
+    hsl: `hsl(${parsed.hsl[0]}, ${parsed.hsl[1]}%, ${parsed.hsl[2]}%)`,
+    expression,
+  };
+}
+
+function chartToSolveChart(value: any): SolveChart | undefined {
+  const raw = value?.value?.points;
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const round = (n: number) => Number(n.toFixed(4));
+  const points = raw
+    .filter((p) => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]))
+    .map(([x, y]) => [round(x), round(y)]);
+  if (points.length === 0) return undefined;
+  return {
+    label: formatClean(value),
+    pointsJson: JSON.stringify(points),
+    count: points.length,
+  };
+}
+
 export function summarizeSolveContext(lines: string[]): string {
   const vars = new Set<string>();
   const cats = new Set<string>();
@@ -190,9 +226,25 @@ export async function evaluateSolve(
   if (!last || last.error || !last.result) return undefined;
   if (last.result.type === ValueType.Error || last.result.type === ValueType.Pending) return undefined;
 
-  const formattedAll = currentResults
-    .filter((r) => r && !r.error && r.result && r.result.type !== ValueType.Error && r.result.type !== ValueType.Pending)
-    .map((r) => formatClean(r.result))
+  const validCurrent = currentResults.filter(
+    (r) => r && !r.error && r.result && r.result.type !== ValueType.Error && r.result.type !== ValueType.Pending
+  );
+  const colors: SolveColor[] = [];
+  let chart: SolveChart | undefined;
+  const formattedAll = validCurrent
+    .map((r) => {
+      if (r.result!.type === ValueType.Colour) {
+        const c = colourToSolveColor(r.result, r.expression || r.text || '');
+        if (c) colors.push(c);
+      } else if (r.result!.type === ValueType.Chart) {
+        const ch = chartToSolveChart(r.result);
+        if (ch) {
+          chart = ch;
+          return ch.pointsJson;
+        }
+      }
+      return formatClean(r.result);
+    })
     .filter((s) => s && s !== 'undefined');
   const answer = formattedAll.join('; ');
   if (!answer) return undefined;
@@ -217,6 +269,8 @@ export async function evaluateSolve(
     expression: lines.join(' ; '),
     linesUsed: allLines.length,
     contextSummary: summarizeSolveContext(allLines),
+    ...(colors.length ? { colors } : {}),
+    ...(chart ? { chart } : {}),
   };
 }
 
