@@ -122,9 +122,48 @@ test('solve bangs translate to SolveEngine syntax cleanly', async t => {
     ['!number 0xFF', '255'],
     ['!number deadbeef', '3,735,928,559'],
     ['!hex 255', '0xFF'],
+    ['!bin 255', '0b11111111'],
+    ['!oct 255', '0o377'],
+    ['!broadcast 192.168.1.0/24', '192.168.1.255'],
+    ['!netmask 192.168.1.0/24', '255.255.255.0'],
+    ['!slug Hello, World!', 'hello-world'],
+    ['!sha256 hello', '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'],
+    ['!md5 hello', '5d41402abc4b2a76b9719d911017c592'],
+    ['!contrast #ffffff,#767676', '4.54'],
+    ['!contrast #ffffff, #767676', '4.54'],
+    ['!contrast #ffffff #767676', '4.54'],
+    ['!readable #3366cc', '#ffffff'],
+    ['!mix #ff0000,#0000ff', '#800080'],
+    ['!lighten #3366cc 20', '#85a3e0'],
+    ['!invert #ff0000', '#00ffff'],
+    ['!ratio 1920,1080', '16:9'],
+    ['!ratio 1920 1080', '16:9'],
+    ['!prime 97', 'true'],
+    ['!factor 360', '2^3 * 3^2 * 5'],
+    ['!roman 2024', 'MMXXIV'],
+    ['!ordinal 22', '22nd'],
+    ['!spell 105', 'one hundred and five'],
+    ['!average 50 50 20 50 2', '34.40'],
+    ['!average 50,50,30,20,10', '32'],
   ];
   for (const [q, expected] of cases) {
     const res = await evaluateSolve(q, 'sess-bangs');
     t.equal(res?.answer, expected, q);
   }
+  for (const alias of ['!unix', '!ts', '!time']) {
+    const toTs = await evaluateSolve(`${alias} 2024-03-09`, 'sess-ts');
+    t.match(toTs?.answer, /^1,709,\d{3},\d{3}$/, `${alias} date -> unix`);
+    const toDate = await evaluateSolve(`${alias} 1710000000`, 'sess-ts');
+    t.match(toDate?.answer, /2024/, `${alias} unix -> date`);
+  }
+
+  // Partial validity: if one expression in a `;` query is invalid, valid ones still render
+  clearLocalSolveSessions();
+  const partial = await evaluateSolve('average(50,50,30,20,10); not valid syntax ???', 'sess-partial');
+  t.equal(partial?.answer, '32');
+
+  // Bangs also work on later lines inside `;`-separated queries
+  clearLocalSolveSessions();
+  const multiBang = await evaluateSolve('average(50,50,30,20,10); !average 50 50 20 50 2', 'sess-multibang');
+  t.equal(multiBang?.answer, '32; 34.40');
 });

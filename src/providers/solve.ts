@@ -82,16 +82,25 @@ const TRIVIAL_LITERAL = /^\s*(?:[-+]?\d[\d,_.]*|\d{1,3}(?:\.\d{1,3}){3}|#[0-9a-f
 
 const quoteStr = (s: string) => JSON.stringify(s);
 
-function splitTwoArgs(arg: string): [string, string] | undefined {
-  if (arg.includes(',')) {
-    const [a, ...rest] = arg.split(',');
-    const b = rest.join(',').trim();
-    return a.trim() && b ? [a.trim(), b] : undefined;
+/** Split multi-arg bang inputs: supports `a,b`, `a, b`, and space-separated `a b` (keeping `70 kg` unit pairs together). */
+export function splitBangArgs(arg: string): string[] {
+  const trimmed = arg.trim();
+  if (!trimmed) return [];
+  if (trimmed.includes(',')) return trimmed.split(/\s*,\s*/).filter(Boolean);
+  const tokens = trimmed.split(/\s+/);
+  const out: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const cur = tokens[i];
+    const next = tokens[i + 1];
+    // Combine `<number> <unit>` pairs like `70 kg` or `50 min` into one argument.
+    if (next && /^[-+]?\d+(?:\.\d+)?$/.test(cur) && /^[a-zA-Z°%µ/]+$/.test(next)) {
+      out.push(`${cur} ${next}`);
+      i++;
+    } else {
+      out.push(cur);
+    }
   }
-  const m = arg.match(/^(\d+(?:\.\d+)?\s*[a-zA-Z/%]+)\s+(.+)$/);
-  if (m) return [m[1].trim(), m[2].trim()];
-  const parts = arg.trim().split(/\s+/);
-  return parts.length >= 2 ? [parts[0], parts.slice(1).join(' ')] : undefined;
+  return out;
 }
 
 function toCamelCase(text: string): string {
@@ -100,24 +109,38 @@ function toCamelCase(text: string): string {
   return words[0].toLowerCase() + words.slice(1).map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join('');
 }
 
-/** Rewrite supported `!bang <arg>` shortcuts into SolveEngine syntax (or a direct string answer). */
+const withPct = (s: string) => (/%$/.test(s) ? s : `${s}%`);
+
+/** Rewrite supported `!bang [args]` shortcuts into SolveEngine syntax (or a direct string answer). */
 export function expandSolveBang(raw: string): { expr?: string; direct?: string; label: string } | undefined {
-  const m = raw.trim().match(/^!([a-z0-9_-]+)\s+([\s\S]+)$/i);
+  const m = raw.trim().match(/^!([a-z0-9_-]+)(?:\s+([\s\S]+))?$/i);
   if (!m) return undefined;
   const slug = m[1].toLowerCase();
-  const arg = m[2];
+  const arg = m[2] ?? '';
   const trimmed = arg.trim();
+
+  // Zero-argument bangs
+  if (slug === 'uuid' && !trimmed) return { expr: 'uuid', label: '!uuid' };
+  if (slug === 'coin' && !trimmed) return { expr: 'coin', label: '!coin' };
+  if (slug === 'roll' && !trimmed) return { expr: 'roll(1, 6)', label: '!roll' };
   if (!trimmed) return undefined;
 
+  const args = splitBangArgs(trimmed);
   switch (slug) {
+    // Networking
     case 'hosts': return { expr: `hosts in ${trimmed}`, label: `!hosts ${trimmed}` };
     case 'network': return { expr: `network of ${trimmed}`, label: `!network ${trimmed}` };
+    case 'broadcast': return { expr: `broadcast of ${trimmed}`, label: `!broadcast ${trimmed}` };
+    case 'netmask': return { expr: `netmask of ${trimmed}`, label: `!netmask ${trimmed}` };
+
+    // Text & String operations
     case 'upper': return { expr: `${quoteStr(trimmed)} as upper`, label: `!upper ${trimmed}` };
     case 'lower': return { expr: `${quoteStr(trimmed)} as lower`, label: `!lower ${trimmed}` };
     case 'title':
     case 'titlecase': return { expr: `${quoteStr(trimmed)} as title`, label: `!${slug} ${trimmed}` };
     case 'camel':
     case 'camelcase': return { direct: toCamelCase(trimmed), label: `!${slug} ${trimmed}` };
+    case 'slug': return { expr: `${quoteStr(trimmed)} as slug`, label: `!slug ${trimmed}` };
     case 'len':
     case 'length': return { expr: `length of ${quoteStr(trimmed)}`, label: `!${slug} ${trimmed}` };
     case 'wc':
@@ -126,20 +149,12 @@ export function expandSolveBang(raw: string): { expr?: string; direct?: string; 
     case 'reverse': return { expr: `reverse ${quoteStr(trimmed)}`, label: `!${slug} ${trimmed}` };
     case 'trim': return { expr: `trim ${quoteStr(arg)}`, label: `!trim ${trimmed}` };
     case 'replace': {
-      const rm = trimmed.match(/^(\S+)\s+(\S+)\s+([\s\S]+)$/);
-      if (!rm) return undefined;
-      return { expr: `replace(${quoteStr(rm[3])}, ${quoteStr(rm[1])}, ${quoteStr(rm[2])})`, label: `!replace ${rm[1]} -> ${rm[2]}` };
+      const parts = trimmed.includes(',') ? trimmed.split(/\s*,\s*/) : trimmed.match(/^(\S+)\s+(\S+)\s+([\s\S]+)$/)?.slice(1);
+      if (!parts || parts.length < 3) return undefined;
+      return { expr: `replace(${quoteStr(parts[2])}, ${quoteStr(parts[0])}, ${quoteStr(parts[1])})`, label: `!replace ${parts[0]} -> ${parts[1]}` };
     }
-    case 'bmi': {
-      const pair = splitTwoArgs(trimmed);
-      if (!pair) return undefined;
-      return { expr: `bmi(${pair[0]}, ${pair[1]})`, label: `!bmi ${pair[0]}, ${pair[1]}` };
-    }
-    case 'pace': {
-      const pair = splitTwoArgs(trimmed);
-      if (!pair) return undefined;
-      return { expr: `pace(${pair[0]}, ${pair[1]})`, label: `!pace ${pair[0]}, ${pair[1]}` };
-    }
+
+    // Encoding, Hashing & Bases
     case 'b64':
     case 'base64': {
       const dec = trimmed.match(/^decode\s+([\s\S]+)$/i);
@@ -148,11 +163,55 @@ export function expandSolveBang(raw: string): { expr?: string; direct?: string; 
       return { expr: `${quoteStr((enc ? enc[1] : trimmed).trim())} as base64`, label: `!base64` };
     }
     case 'unb64': return { expr: `${quoteStr(trimmed)} from base64`, label: `!unb64` };
+    case 'url': return { expr: `${quoteStr(trimmed)} as url`, label: `!url` };
+    case 'unurl': return { expr: `${quoteStr(trimmed)} from url`, label: `!unurl` };
+    case 'hexbytes': return { expr: `${quoteStr(trimmed)} as hex bytes`, label: `!hexbytes` };
+    case 'unhexbytes': return { expr: `${quoteStr(trimmed)} from hex bytes`, label: `!unhexbytes` };
+    case 'jwt': return { expr: `jwt(${quoteStr(trimmed)})`, label: `!jwt` };
+    case 'sha256':
+    case 'sha512':
+    case 'sha1':
+    case 'md5':
+    case 'crc32': return { expr: `${slug}(${quoteStr(trimmed)})`, label: `!${slug}` };
     case 'number': {
       const val = /^0[xbo]/i.test(trimmed) ? trimmed : /^[0-9a-f]+$/i.test(trimmed) ? `0x${trimmed}` : trimmed;
       return { expr: `${quoteStr(val)} as number`, label: `!number ${trimmed}` };
     }
     case 'hex': return { expr: `(${trimmed}) as hex`, label: `!hex ${trimmed}` };
+    case 'bin': return { expr: `(${trimmed}) as binary`, label: `!bin ${trimmed}` };
+    case 'oct': return { expr: `(${trimmed}) as octal`, label: `!oct ${trimmed}` };
+    case 'randhex': return { expr: `random hex ${trimmed}`, label: `!randhex ${trimmed}` };
+
+    // Colors & Accessibility
+    case 'contrast': return args.length >= 2 ? { expr: `contrast(${args[0]}, ${args[1]})`, label: `!contrast ${args[0]} ${args[1]}` } : undefined;
+    case 'readable': return { expr: `readable(${args[0]})`, label: `!readable ${args[0]}` };
+    case 'mix': return args.length >= 2 ? { expr: `mix(${args[0]}, ${args[1]})`, label: `!mix ${args[0]} ${args[1]}` } : undefined;
+    case 'lighten': return args.length >= 2 ? { expr: `lighten(${args[0]}, ${withPct(args[1])})`, label: `!lighten ${args[0]} ${withPct(args[1])}` } : undefined;
+    case 'darken': return args.length >= 2 ? { expr: `darken(${args[0]}, ${withPct(args[1])})`, label: `!darken ${args[0]} ${withPct(args[1])}` } : undefined;
+    case 'invert': return { expr: `invert(${args[0]})`, label: `!invert ${args[0]}` };
+
+    // Health, Stats, Dates & Everyday
+    case 'bmi': return args.length >= 2 ? { expr: `bmi(${args[0]}, ${args[1]})`, label: `!bmi ${args[0]}, ${args[1]}` } : undefined;
+    case 'pace': return args.length >= 2 ? { expr: `pace(${args[0]}, ${args[1]})`, label: `!pace ${args[0]}, ${args[1]}` } : undefined;
+    case 'avg':
+    case 'average': return args.length >= 1 ? { expr: `average of ${args.join(', ')}`, label: `!${slug} ${args.join(', ')}` } : undefined;
+    case 'median': return args.length >= 1 ? { expr: `median of ${args.join(', ')}`, label: `!median ${args.join(', ')}` } : undefined;
+    case 'unix':
+    case 'time':
+    case 'ts': return /^\d{9,13}$/.test(trimmed)
+      ? { expr: `${trimmed} as date`, label: `!${slug} ${trimmed}` }
+      : { expr: `${trimmed} as timestamp`, label: `!${slug} ${trimmed}` };
+    case 'age': return { expr: `age of ${trimmed}`, label: `!age ${trimmed}` };
+    case 'workdays': return args.length >= 2 ? { expr: `working days between ${args[0]} and ${args[1]}`, label: `!workdays ${args[0]}..${args[1]}` } : undefined;
+    case 'roman': return { expr: `(${trimmed}) as roman`, label: `!roman ${trimmed}` };
+    case 'ordinal': return { expr: `(${trimmed}) as ordinal`, label: `!ordinal ${trimmed}` };
+    case 'words-num':
+    case 'spell': return { expr: `(${trimmed}) as words`, label: `!${slug} ${trimmed}` };
+    case 'prime': return { expr: `isprime(${trimmed})`, label: `!prime ${trimmed}` };
+    case 'factor': return { expr: `factor(${trimmed})`, label: `!factor ${trimmed}` };
+    case 'ratio': return args.length >= 2 ? { expr: `ratio(${args[0]}, ${args[1]})`, label: `!ratio ${args[0]}:${args[1]}` } : undefined;
+    case 'pick': return args.length >= 2 ? { expr: `pick(${args.map(quoteStr).join(', ')})`, label: `!pick` } : undefined;
+    case 'roll': return args.length >= 2 ? { expr: `roll(${args[0]}, ${args[1]})`, label: `!roll ${args[0]}..${args[1]}` } : { expr: `roll(1, ${args[0]})`, label: `!roll 1..${args[0]}` };
     default: return undefined;
   }
 }
@@ -278,15 +337,32 @@ export async function evaluateSolve(
     return { answer: 'Cleared calculation context', expression: 'clear', cleared: true, linesUsed: 0, contextSummary: '' };
   }
 
-  const expanded = trimmed.startsWith('!') ? expandSolveBang(rawQuery) : undefined;
-  if (expanded?.direct !== undefined) {
-    recordRichHit('solve_engine');
-    return { answer: expanded.direct, expression: expanded.label, linesUsed: 1, contextSummary: '' };
-  }
+  const rawLines = splitSolveLines(trimmed);
+  if (rawLines.length === 0) return undefined;
 
-  const effectiveQuery = expanded?.expr ?? trimmed;
-  const lines = splitSolveLines(effectiveQuery);
-  if (lines.length === 0 || (!expanded && shouldSkipQuery(trimmed, lines))) return undefined;
+  // Expand any `!bang` lines individually so bangs work both standalone and inside `;`-separated queries.
+  let anyExpanded = false;
+  const directResults: { idx: number; value: string }[] = [];
+  const lines: string[] = [];
+  const labels: string[] = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    const rawLine = rawLines[i];
+    const exp = rawLine.startsWith('!') ? expandSolveBang(rawLine) : undefined;
+    if (exp?.direct !== undefined) {
+      anyExpanded = true;
+      directResults.push({ idx: i, value: exp.direct });
+      lines.push(quoteStr(exp.direct));
+      labels.push(exp.label);
+    } else if (exp?.expr) {
+      anyExpanded = true;
+      lines.push(exp.expr);
+      labels.push(exp.label);
+    } else {
+      lines.push(rawLine);
+      labels.push(rawLine);
+    }
+  }
+  if (!anyExpanded && shouldSkipQuery(trimmed, lines)) return undefined;
 
   const state = await loadSession(sessionId, now);
 
@@ -306,13 +382,11 @@ export async function evaluateSolve(
   }
 
   const currentResults = evaluated.slice(evaluated.length - lines.length);
-  const last = currentResults[currentResults.length - 1];
-  if (!last || last.error || !last.result) return undefined;
-  if (last.result.type === ValueType.Error || last.result.type === ValueType.Pending) return undefined;
-
   const validCurrent = currentResults.filter(
     (r) => r && !r.error && r.result && r.result.type !== ValueType.Error && r.result.type !== ValueType.Pending
   );
+  if (validCurrent.length === 0) return undefined;
+
   const colors: SolveColor[] = [];
   let chart: SolveChart | undefined;
   const formattedAll = validCurrent
@@ -333,13 +407,17 @@ export async function evaluateSolve(
   const answer = formattedAll.join('; ');
   if (!answer) return undefined;
 
-  // Avoid echoing back a trivial single-word literal unless it's `prev` or references context.
+  // Avoid echoing back a trivial single-word literal unless it's `prev` or a bang expansion.
   const isPrev = /^prev$/i.test(trimmed);
-  if (lines.length === 1 && !isPrev && answer.toLowerCase() === trimmed.toLowerCase()) return undefined;
+  if (lines.length === 1 && !anyExpanded && !isPrev && answer.toLowerCase() === trimmed.toLowerCase()) return undefined;
 
-  const entry: Entry = { lines, raw: trimmed, ts: now };
+  // Only persist valid lines so a half-typed/invalid trailing expression doesn't poison session history.
+  const validLines = lines.filter((_, i) => {
+    const r = currentResults[i];
+    return Boolean(r && !r.error && r.result && r.result.type !== ValueType.Error && r.result.type !== ValueType.Pending);
+  });
+  const entry: Entry = { lines: validLines, raw: trimmed, ts: now };
   if (options.commit) {
-    // Don't double-add if the exact same expression was just committed.
     const prevCommitted = cappedCommitted[cappedCommitted.length - 1];
     const nextCommitted = prevCommitted?.raw === trimmed ? cappedCommitted : [...cappedCommitted, entry].slice(-MAX_LINES);
     await saveSession(sessionId, { committed: nextCommitted });
@@ -350,9 +428,9 @@ export async function evaluateSolve(
   recordRichHit('solve_engine');
   return {
     answer,
-    expression: lines.join(' ; '),
-    linesUsed: allLines.length,
-    contextSummary: summarizeSolveContext(allLines),
+    expression: labels.join(' ; '),
+    linesUsed: cappedCommitted.reduce((n, e) => n + e.lines.length, 0) + validLines.length,
+    contextSummary: summarizeSolveContext([...cappedCommitted.flatMap((e) => e.lines), ...validLines]),
     ...(colors.length ? { colors } : {}),
     ...(chart ? { chart } : {}),
   };
