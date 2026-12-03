@@ -111,6 +111,83 @@ function toCamelCase(text: string): string {
 
 const withPct = (s: string) => (/%$/.test(s) ? s : `${s}%`);
 
+const MATH_BUILTINS = new Set([
+  'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh',
+  'sqrt', 'cbrt', 'abs', 'log', 'ln', 'exp', 'floor', 'ceil', 'round',
+  'pi', 'e', 'tau', 'inf', 'mod', 'and', 'or', 'not', 'in', 'to', 'as', 'of',
+]);
+
+/** Auto-rewrite single-variable equations like `2x + 5 = 15` or `x^2 - 4 = 0` into `solve(..., x)`. */
+export function autoSolveEquation(line: string, knownVars: Set<string>): string | undefined {
+  // Must have exactly one standalone `=` (not ==, !=, <=, >=, =>, +=, -=, *=, /=).
+  const eqMatches = [...line.matchAll(/(?<![=!<>+\-*/])=(?![=>])/g)];
+  if (eqMatches.length !== 1) return undefined;
+  const idx = eqMatches[0].index!;
+  const lhs = line.slice(0, idx).trim();
+  const rhs = line.slice(idx + 1).trim();
+  if (!lhs || !rhs) return undefined;
+  // Keep variable assignments (`price = 500`, `hourly rate = $65`) and function defs (`f(x) = 2x+1`) intact.
+  if (/^:?[a-zA-Z_][a-zA-Z0-9_ ]*$/.test(lhs) || /^[a-zA-Z_]\w*\s*\([^)]*\)$/.test(lhs)) return undefined;
+  const unknowns = new Set<string>();
+  for (const m of `${lhs} ${rhs}`.matchAll(/\b([a-zA-Z_][a-zA-Z0-9_]*)\b|(?<=\d)([a-zA-Z])\b/g)) {
+    const id = m[1] || m[2];
+    if (!id) continue;
+    if (MATH_BUILTINS.has(id.toLowerCase()) || knownVars.has(id)) continue;
+    unknowns.add(id);
+  }
+  if (unknowns.size !== 1) return undefined;
+  const [variable] = [...unknowns];
+  return `solve(${line}, ${variable})`;
+}
+
+/** Estimated US Federal + Colorado (4.4% flat) + FICA take-home pay (single filer, 2025/2026 brackets). */
+function usColoradoTakeHome(raw: string): string | undefined {
+  const cleaned = raw.replace(/[$,_\s]/g, '').replace(/k$/i, '000');
+  const gross = Number(cleaned);
+  if (!Number.isFinite(gross) || gross <= 0) return undefined;
+  const stdDeduction = 15_000;
+  const taxable = Math.max(0, gross - stdDeduction);
+  const brackets: [number, number][] = [
+    [11_925, 0.10],
+    [48_475, 0.12],
+    [103_350, 0.22],
+    [197_300, 0.24],
+    [250_525, 0.32],
+    [626_350, 0.35],
+    [Infinity, 0.37],
+  ];
+  let fed = 0;
+  let prev = 0;
+  for (const [cap, rate] of brackets) {
+    if (taxable <= prev) break;
+    fed += (Math.min(taxable, cap) - prev) * rate;
+    prev = cap;
+  }
+  const coState = taxable * 0.044;
+  const fica = Math.min(gross, 176_100) * 0.062 + gross * 0.0145 + Math.max(0, gross - 200_000) * 0.009;
+  const net = Math.max(0, gross - fed - coState - fica);
+  const effPct = (((gross - net) / gross) * 100).toFixed(1);
+  const fmt = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
+  return `${fmt(net)}/yr (${fmt(net / 12)}/mo · ${effPct}% US+CO eff.)`;
+}
+
+function geometryExpr(kind: 'area' | 'volume', args: string[]): string | undefined {
+  if (args.length < 2) return undefined;
+  const shape = args[0].toLowerCase();
+  if (kind === 'area') {
+    if (shape === 'circle') return `area of circle radius ${args[1]}`;
+    if (shape === 'square') return `area of square side ${args[1]}`;
+    if (shape === 'rectangle' || shape === 'rect') return args[2] ? `area of rectangle width ${args[1]}, height ${args[2]}` : undefined;
+    if (shape === 'triangle' || shape === 'tri') return args[2] ? `area of triangle base ${args[1]}, height ${args[2]}` : undefined;
+  } else {
+    if (shape === 'sphere') return `volume of sphere radius ${args[1]}`;
+    if (shape === 'cube') return `volume of cube side ${args[1]}`;
+    if (shape === 'cylinder') return args[2] ? `volume of cylinder radius ${args[1]}, height ${args[2]}` : undefined;
+    if (shape === 'cone') return args[2] ? `volume of cone radius ${args[1]}, height ${args[2]}` : undefined;
+  }
+  return undefined;
+}
+
 /** Rewrite supported `!bang [args]` shortcuts into SolveEngine syntax (or a direct string answer). */
 export function expandSolveBang(raw: string): { expr?: string; direct?: string; label: string } | undefined {
   const m = raw.trim().match(/^!([a-z0-9_-]+)(?:\s+([\s\S]+))?$/i);
@@ -190,7 +267,60 @@ export function expandSolveBang(raw: string): { expr?: string; direct?: string; 
     case 'darken': return args.length >= 2 ? { expr: `darken(${args[0]}, ${withPct(args[1])})`, label: `!darken ${args[0]} ${withPct(args[1])}` } : undefined;
     case 'invert': return { expr: `invert(${args[0]})`, label: `!invert ${args[0]}` };
 
-    // Health, Stats, Dates & Everyday
+    // Pasted Text & Dev Utilities
+    case 'amounts': return { expr: `total of amounts in ${quoteStr(trimmed)}`, label: `!amounts` };
+    case 'nums': return { expr: `total of numbers in ${quoteStr(trimmed)}`, label: `!nums` };
+    case 'qs': return { expr: `query(${quoteStr(trimmed)})`, label: `!qs` };
+    case 'dl': return args.length >= 2 ? { expr: `${args[0]} at ${args[1]}`, label: `!dl ${args[0]} @ ${args[1]}` } : undefined;
+    case 'resize': return args.length >= 2 ? { expr: `resize ${args[0]} to ${args[1]} wide`, label: `!resize ${args[0]} -> ${args[1]}` } : undefined;
+
+    // Finance & Shopping (US / Colorado)
+    case 'vs': return args.length >= 2 ? { expr: `${args[0]} vs ${args[1]}`, label: `!vs ${args[0]} vs ${args[1]}` } : undefined;
+    case 'mortgage': return args.length >= 3 ? { expr: `monthly repayment on ${args[0]} over ${/\by/i.test(args[1]) ? args[1] : `${args[1]} years`} at ${withPct(args[2])}`, label: `!mortgage` } : undefined;
+    case 'compound': return args.length >= 3 ? { expr: `${args[0]} after ${/\by/i.test(args[1]) ? args[1] : `${args[1]} years`} at ${withPct(args[2])}`, label: `!compound` } : undefined;
+    case 'inflation': return args.length >= 3 ? { expr: `what is ${args[0]} in ${args[1]} worth in ${args[2]}`, label: `!inflation ${args[1]}->${args[2]}` } : undefined;
+    case 'save': {
+      if (args.length < 2) return undefined;
+      const ratePart = args[2] ? ` at ${withPct(args[2])}` : '';
+      const isDuration = /(?:y|yr|year|m|mo|month)/i.test(args[1]) && !/^[$£€]/.test(args[1]);
+      if (isDuration) {
+        const dur = args[1].replace(/(\d)y\b/i, '$1 years').replace(/(\d)m\b/i, '$1 months');
+        return { expr: `how much per month to save ${args[0]} in ${dur}${ratePart}`, label: `!save ${args[0]} in ${dur}` };
+      }
+      return { expr: `how long to save ${args[0]} at ${args[1]} monthly${ratePart}`, label: `!save ${args[0]} @ ${args[1]}/mo` };
+    }
+    case 'split': return args.length >= 2 ? { expr: `split ${args[0]} between ${args[1]}`, label: `!split ${args[0]} / ${args[1]}` } : undefined;
+    case 'tip': return args.length >= 2 ? { expr: `${args[0]} + ${withPct(args[1])}`, label: `!tip ${args[0]} + ${withPct(args[1])}` } : undefined;
+    case 'tax': {
+      const pct = args[1] ? withPct(args[1]) : '2.9%';
+      return { expr: `${args[0]} + ${pct}`, label: `!tax ${args[0]} (${pct})` };
+    }
+    case 'pretax': {
+      const pct = args[1] ? withPct(args[1]) : '2.9%';
+      return { expr: `tax off ${args[0]} at ${pct}`, label: `!pretax ${args[0]} (${pct})` };
+    }
+    case 'takehome': {
+      const est = usColoradoTakeHome(args[0]);
+      return est ? { direct: est, label: `!takehome ${args[0]} (US+CO)` } : undefined;
+    }
+
+    // Math, Stats & Algebra
+    case 'sum': return args.length >= 1 ? { expr: `sum(${args.join(', ')})`, label: `!sum` } : undefined;
+    case 'min': return args.length >= 1 ? { expr: `min(${args.join(', ')})`, label: `!min` } : undefined;
+    case 'max': return args.length >= 1 ? { expr: `max(${args.join(', ')})`, label: `!max` } : undefined;
+    case 'stdev': return args.length >= 1 ? { expr: `stdev(${args.join(', ')})`, label: `!stdev` } : undefined;
+    case 'solve': {
+      const varMatch = trimmed.match(/^(.*?)(?:,|\s+)([a-zA-Z])$/);
+      if (varMatch && varMatch[1].includes('=')) return { expr: `solve(${varMatch[1].trim()}, ${varMatch[2]})`, label: `!solve` };
+      const auto = autoSolveEquation(trimmed, new Set());
+      return auto ? { expr: auto, label: `!solve` } : undefined;
+    }
+    case 'expand': return { expr: `expand(${trimmed})`, label: `!expand` };
+    case 'integral': return args.length >= 4 ? { expr: `integral(${args[0]}, ${args[1]}, ${args[2]}, ${args[3]})`, label: `!integral` } : undefined;
+    case 'frac': return { expr: `(${trimmed}) as fraction`, label: `!frac ${trimmed}` };
+    case 'shuffle': return args.length >= 2 ? { expr: `shuffle [${args.map((a) => (/^[-+]?\d+(?:\.\d+)?$/.test(a) ? a : quoteStr(a))).join(', ')}]`, label: `!shuffle` } : undefined;
+
+    // Health, Stats, Dates, Travel & Geometry
     case 'bmi': return args.length >= 2 ? { expr: `bmi(${args[0]}, ${args[1]})`, label: `!bmi ${args[0]}, ${args[1]}` } : undefined;
     case 'pace': return args.length >= 2 ? { expr: `pace(${args[0]}, ${args[1]})`, label: `!pace ${args[0]}, ${args[1]}` } : undefined;
     case 'avg':
@@ -201,6 +331,22 @@ export function expandSolveBang(raw: string): { expr?: string; direct?: string; 
     case 'ts': return /^\d{9,13}$/.test(trimmed)
       ? { expr: `${trimmed} as date`, label: `!${slug} ${trimmed}` }
       : { expr: `${trimmed} as timestamp`, label: `!${slug} ${trimmed}` };
+    case 'tz': return args.length >= 3 ? { expr: `${args[0]} ${args[1]} in ${args.slice(2).join(' ')}`, label: `!tz` } : undefined;
+    case 'overlap': return args.length >= 2 ? { expr: `overlap of 9am to 5pm in ${args[0]} and ${args.slice(1).join(' ')}`, label: `!overlap` } : undefined;
+    case 'weekday': return { expr: `what day is it on ${trimmed}`, label: `!weekday ${trimmed}` };
+    case 'weeknum': return { expr: `week number of ${trimmed}`, label: `!weeknum ${trimmed}` };
+    case 'daysuntil': return { expr: `days until ${trimmed}`, label: `!daysuntil ${trimmed}` };
+    case 'daysbetween': return args.length >= 2 ? { expr: `days between ${args[0]} and ${args[1]}`, label: `!daysbetween` } : undefined;
+    case 'drive': return args.length >= 3 ? { expr: `cost to drive ${args[0]} at ${args[1]} at ${args[2]}`, label: `!drive` } : undefined;
+    case 'area': {
+      const expr = geometryExpr('area', args);
+      return expr ? { expr, label: `!area ${args[0]}` } : undefined;
+    }
+    case 'vol':
+    case 'volume': {
+      const expr = geometryExpr('volume', args);
+      return expr ? { expr, label: `!vol ${args[0]}` } : undefined;
+    }
     case 'age': return { expr: `age of ${trimmed}`, label: `!age ${trimmed}` };
     case 'workdays': return args.length >= 2 ? { expr: `working days between ${args[0]} and ${args[1]}`, label: `!workdays ${args[0]}..${args[1]}` } : undefined;
     case 'roman': return { expr: `(${trimmed}) as roman`, label: `!roman ${trimmed}` };
@@ -340,30 +486,6 @@ export async function evaluateSolve(
   const rawLines = splitSolveLines(trimmed);
   if (rawLines.length === 0) return undefined;
 
-  // Expand any `!bang` lines individually so bangs work both standalone and inside `;`-separated queries.
-  let anyExpanded = false;
-  const directResults: { idx: number; value: string }[] = [];
-  const lines: string[] = [];
-  const labels: string[] = [];
-  for (let i = 0; i < rawLines.length; i++) {
-    const rawLine = rawLines[i];
-    const exp = rawLine.startsWith('!') ? expandSolveBang(rawLine) : undefined;
-    if (exp?.direct !== undefined) {
-      anyExpanded = true;
-      directResults.push({ idx: i, value: exp.direct });
-      lines.push(quoteStr(exp.direct));
-      labels.push(exp.label);
-    } else if (exp?.expr) {
-      anyExpanded = true;
-      lines.push(exp.expr);
-      labels.push(exp.label);
-    } else {
-      lines.push(rawLine);
-      labels.push(rawLine);
-    }
-  }
-  if (!anyExpanded && shouldSkipQuery(trimmed, lines)) return undefined;
-
   const state = await loadSession(sessionId, now);
 
   // If the user started typing an unrelated query after a valid draft, promote the draft into committed history.
@@ -372,7 +494,45 @@ export async function evaluateSolve(
     committed.push(state.draft);
   }
   const cappedCommitted = committed.slice(-MAX_LINES);
-  const allLines = [...cappedCommitted.flatMap((e) => e.lines), ...lines];
+  const committedLines = cappedCommitted.flatMap((e) => e.lines);
+  const knownVars = new Set<string>();
+  for (const l of committedLines) {
+    const a = l.match(/^\s*:?([a-zA-Z_][a-zA-Z0-9_ ]*?)\s*=(?!=)/);
+    if (a) knownVars.add(a[1].trim());
+  }
+
+  // Expand any `!bang` lines and auto-solve single-variable equations (`2x + 5 = 15`, `x^2 - 4 = 0`).
+  let anyExpanded = false;
+  const lines: string[] = [];
+  const labels: string[] = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    const rawLine = rawLines[i];
+    const exp = rawLine.startsWith('!') ? expandSolveBang(rawLine) : undefined;
+    if (exp?.direct !== undefined) {
+      anyExpanded = true;
+      lines.push(quoteStr(exp.direct));
+      labels.push(exp.label);
+    } else if (exp?.expr) {
+      anyExpanded = true;
+      lines.push(exp.expr);
+      labels.push(exp.label);
+    } else {
+      const autoEq = autoSolveEquation(rawLine, knownVars);
+      if (autoEq) {
+        anyExpanded = true;
+        lines.push(autoEq);
+        labels.push(rawLine);
+      } else {
+        const assign = rawLine.match(/^\s*:?([a-zA-Z_][a-zA-Z0-9_ ]*?)\s*=(?!=)/);
+        if (assign) knownVars.add(assign[1].trim());
+        lines.push(rawLine);
+        labels.push(rawLine);
+      }
+    }
+  }
+  if (!anyExpanded && shouldSkipQuery(trimmed, lines)) return undefined;
+
+  const allLines = [...committedLines, ...lines];
 
   let evaluated: ReturnType<ReturnType<typeof createEngine>['evaluateLines']>;
   try {

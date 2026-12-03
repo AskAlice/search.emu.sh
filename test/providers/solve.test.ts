@@ -166,4 +166,47 @@ test('solve bangs translate to SolveEngine syntax cleanly', async t => {
   clearLocalSolveSessions();
   const multiBang = await evaluateSolve('average(50,50,30,20,10); !average 50 50 20 50 2', 'sess-multibang');
   t.equal(multiBang?.answer, '32; 34.40');
+
+  // Auto-solve single-variable equations without !solve or solve()
+  clearLocalSolveSessions();
+  t.equal((await evaluateSolve('2x + 5 = 15', 'sess-eq1'))?.answer, '5');
+  t.equal((await evaluateSolve('x^2 - 4 = 0', 'sess-eq2'))?.answer, '[-2, 2]');
+  t.equal((await evaluateSolve('a = 3; a*x + 2 = 11', 'sess-eq3'))?.answer, '3; 3');
+
+  // New finance, dev, stats, dates, travel & geometry bangs
+  clearLocalSolveSessions();
+  const extraCases: [string, string][] = [
+    ['!amounts 2 coffees $3.20, 1 cake $2.50', '$5.70'],
+    ['!nums Coffee 3.20, lunch 12.50, taxi 18', '33.70'],
+    ['!qs name=John+Doe&page=2', '{"name":"John Doe","page":"2"}'],
+    ['!dl 4GB 50Mbps', '10.67 min'],
+    ['!resize 4000x3000 1200', '1200 x 900'],
+    ['!vs $3/500g $4/750g', 'the second is cheaper, 11% less'],
+    ['!mortgage 200000 25 4%', '1,055.67'],
+    ['!compound $1000 3 7%', '$1,225.04'],
+    ['!save $10000 $500', '20 months'],
+    ['!save $12000 2y', '$500.00'],
+    ['!split $120 3', '$40.00 each'],
+    ['!tip $80 20', '$96.00'],
+    ['!tax $100', '$102.90'],
+    ['!tax $100 8.81', '$108.81'],
+    ['!sum 1 2 3 4', '10'],
+    ['!min 4,2,9', '2'],
+    ['!max 4, 2, 9', '9'],
+    ['!stdev 1 2 3', '0.82'],
+    ['!expand (x+1)*(x+2)', 'x^2+3x+2'],
+    ['!integral x^2 x 0 3', '9'],
+    ['!frac 0.75', '3/4'],
+    ['!weekday 2026-12-25', 'Friday'],
+    ['!weeknum 2026-12-25', '52'],
+    ['!daysbetween 2026-01-01 2026-01-31', '30 days'],
+    ['!area circle 5', '78.54'],
+    ['!vol cylinder 2 5', '62.83'],
+  ];
+  for (const [q, expected] of extraCases) {
+    const res = await evaluateSolve(q, 'sess-extra');
+    t.equal(res?.answer, expected, q);
+  }
+  const th = await evaluateSolve('!takehome $120000', 'sess-th');
+  t.match(th?.answer, /^\$\d+,\d+\/yr \(\$\d+,\d+\/mo · \d+\.\d+% US\+CO eff\.\)$/);
 });
