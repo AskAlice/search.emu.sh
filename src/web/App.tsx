@@ -1,20 +1,14 @@
 import BangSettings from './BangSettings'
 import Install from './Install'
+import { readAppearances, writeAppearances, type Appearance, type Suggestion } from './suggestionCache'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || window.location.origin).replace(/\/$/, '')
 const MAX_SUGGESTIONS = 9
 
-type Suggestion = {
-  suggestion: string
-  suggestType?: string | string[]
-  suggestSubtypes?: Array<string | number>
-  suggestDetail?: { a?: string; i?: string; t?: string; dc?: string; entityInfo?: string; template?: string; website?: string; category?: string | string[] }
-}
-
 /** One line in the palette: either a live suggestion or a starter example. */
-type Row = { key: string; tag: string; tone: string; title: string; sub: string; value: string; suggestion?: Suggestion }
+type Row = { key: string; tag: string; tone: string; title: string; sub: string; value: string; suggestion?: Suggestion; example?: boolean; group?: string }
 
 const EXAMPLE_GROUPS: Array<{ tag: string; tone: string; examples: Array<[string, string]> }> = [
   {
@@ -69,7 +63,7 @@ const EXAMPLE_GROUPS: Array<{ tag: string; tone: string; examples: Array<[string
   },
 ]
 
-const STARTERS: Row[] = EXAMPLE_GROUPS.flatMap(group => group.examples.map(([value, sub]) => ({ key: `example-${value}`, tag: group.tag, tone: group.tone, title: value, sub, value })))
+const STARTERS: Row[] = EXAMPLE_GROUPS.flatMap(group => group.examples.map(([value, sub]) => ({ key: `example-${value}`, tag: group.tag, tone: group.tone, title: value, sub, value, example: true, group: group.tag })))
 
 // Rich answers (DNS, colours, IP lookups) arrive as a `!redirect <url>` suggestion with the answer in the title.
 const redirectTarget = (item: Suggestion) => /^!redirect\s+(\S+)/.exec(item.suggestion)?.[1]
@@ -87,6 +81,25 @@ function toRow(item: Suggestion, index: number): Row {
   const title = (detail?.t || item.suggestion).replace(/: undefined$/, '')
   const sub = (detail?.a && !title.includes(detail.a) ? detail.a : '') || item.suggestSubtypes?.filter(type => typeof type === 'string').join(', ') || ''
   return { key: `${item.suggestion}-${index}`, tag, tone, title, sub, value: item.suggestion, suggestion: item }
+}
+
+/** The palette row as it actually rendered, for the appearance cache. */
+const appearanceOf = (row: Row): Appearance => ({
+  suggestion: row.value, tag: row.tag, tone: row.tone, title: row.title, sub: row.sub, detail: row.suggestion?.suggestDetail,
+})
+
+/** Rebuild a row from a cached appearance so it paints identically before the network answers. */
+const rowFromAppearance = (item: Appearance): Row => ({
+  key: item.suggestion, tag: item.tag, tone: item.tone, title: item.title, sub: item.sub, value: item.suggestion,
+  suggestion: { suggestion: item.suggestion, suggestDetail: item.detail },
+})
+
+async function fetchSuggestions(query: string, signal?: AbortSignal): Promise<Suggestion[]> {
+  const response = await fetch(`${API_BASE}/suggest?type=json&q=${encodeURIComponent(query)}`, { signal, credentials: 'include' })
+  if (!response.ok) throw new Error(`Suggestion request failed: ${response.status}`)
+  const data: unknown = await response.json()
+  if (!Array.isArray(data)) throw new Error('Unexpected suggestion response')
+  return (data as Suggestion[]).filter((item) => typeof item.suggestion === 'string').slice(0, MAX_SUGGESTIONS)
 }
 
 function SearchIcon({ className }: { className: string }) {
@@ -143,7 +156,7 @@ function Inspector({ row }: { row: Row | undefined }) {
           ])}
         </dl>
       )}
-      <p className="mt-4 break-anywhere text-xs text-muted">Enter opens <span className="text-sand">{target ?? `${API_BASE}/search?q=${encodeURIComponent(row.value)}`}</span></p>
+      <p className="mt-4 break-anywhere text-xs text-muted">{row.example ? 'Enter puts this in the prompt and shows its live answer.' : <>Enter opens <span className="text-sand">{target ?? `${API_BASE}/search?q=${encodeURIComponent(row.value)}`}</span></>}</p>
     </>
   )
 }
@@ -151,7 +164,9 @@ function Inspector({ row }: { row: Row | undefined }) {
 export default function App() {
   const [bangRevision, setBangRevision] = useState(0)
   const [query, setQuery] = useState('')
-  const [suggestions, setSuggestions] = useState<Suggestion[]>([])
+  const [resultRows, setResultRows] = useState<Row[]>([])
+  const [starterRows, setStarterRows] = useState<Row[]>(STARTERS)
+  const [starterGroup, setStarterGroup] = useState<string>('All')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [note, setNote] = useState({ text: '', count: 0 })
@@ -186,10 +201,17 @@ export default function App() {
   useEffect(() => {
     const value = query.trimStart()
     if (!value.trim()) {
-      setSuggestions([])
+      setResultRows([])
       setError('')
       setLoading(false)
       return
+    }
+
+    // Paint the remembered appearance immediately, then refresh it from the network.
+    const cached = readAppearances(value)
+    if (cached) {
+      setResultRows(cached.map(rowFromAppearance))
+      setActiveIndex(-1)
     }
 
     const controller = new AbortController()
@@ -197,16 +219,16 @@ export default function App() {
       setLoading(true)
       setError('')
       try {
-        const response = await fetch(`${API_BASE}/suggest?type=json&q=${encodeURIComponent(value)}`, { signal: controller.signal, credentials: 'include' })
-        if (!response.ok) throw new Error(`Suggestion request failed: ${response.status}`)
-        const data: unknown = await response.json()
-        if (!Array.isArray(data)) throw new Error('Unexpected suggestion response')
-        setSuggestions((data as Suggestion[]).filter((item) => typeof item.suggestion === 'string').slice(0, MAX_SUGGESTIONS))
+        const rows = (await fetchSuggestions(value, controller.signal)).map(toRow)
+        setResultRows(rows)
+        writeAppearances(value, rows.map(appearanceOf))
         setActiveIndex(-1)
       } catch (cause) {
         if (cause instanceof DOMException && cause.name === 'AbortError') return
-        setSuggestions([])
-        setError('Suggestions are unavailable right now. Search still works.')
+        if (!cached) {
+          setResultRows([])
+          setError('Suggestions are unavailable right now. Search still works.')
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false)
       }
@@ -217,6 +239,45 @@ export default function App() {
       controller.abort()
     }
   }, [query, bangRevision])
+
+  // Pre-fetch and cache every example query so a starter renders exactly like the live
+  // suggestion it stands for, and paints instantly on later visits.
+  useEffect(() => {
+    let cancelled = false
+    const examples = EXAMPLE_GROUPS.flatMap((group) => group.examples.map(([value, sub]) => ({ value, sub, tag: group.tag, tone: group.tone })))
+
+    const paint = () => {
+      if (cancelled) return
+      setStarterRows(examples.map((example) => {
+        const cached = readAppearances(example.value)?.[0]
+        return cached
+          ? { ...rowFromAppearance(cached), key: `example-${example.value}`, value: example.value, tag: cached.tag, tone: cached.tone, example: true, group: example.tag }
+          : { key: `example-${example.value}`, tag: example.tag, tone: example.tone, title: example.value, sub: example.sub, value: example.value, example: true, group: example.tag }
+      }))
+    }
+    paint()
+
+    void (async () => {
+      const pending = examples.filter((example) => !readAppearances(example.value))
+      let cursor = 0
+      const worker = async () => {
+        while (cursor < pending.length && !cancelled) {
+          const example = pending[cursor++]
+          try {
+            const rows = (await fetchSuggestions(example.value)).map(toRow)
+            if (rows.length === 0) continue
+            writeAppearances(example.value, rows.map(appearanceOf))
+            paint()
+          } catch {
+            // Keep the plain example; the live suggestion is a nice-to-have.
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker))
+    })()
+
+    return () => { cancelled = true }
+  }, [])
 
   // "/" focuses the prompt from anywhere outside a form control.
   useEffect(() => {
@@ -239,7 +300,8 @@ export default function App() {
   }, [activeIndex])
 
   const searching = Boolean(query.trim())
-  const rows = searching ? suggestions.map(toRow) : STARTERS
+  const visibleStarters = starterGroup === 'All' ? starterRows : starterRows.filter((row) => row.group === starterGroup)
+  const rows = searching ? resultRows : visibleStarters
   const current = rows[activeIndex] ?? rows[0]
 
   const change = (value: string) => {
@@ -263,7 +325,7 @@ export default function App() {
   }
   const run = (row: Row | undefined) => {
     if (!row) runSearch(query)
-    else if (row.suggestion) { trackEvent('suggestion_selected'); runSearch(row.value) }
+    else if (row.suggestion && !row.example) { trackEvent('suggestion_selected'); runSearch(row.value) }
     else fill(row.value)
   }
 
@@ -356,6 +418,21 @@ export default function App() {
             <span className="hidden md:inline"><kbd className="kbd">Esc</kbd> clear</span>
             <span className="hidden md:inline"><kbd className="kbd">/</kbd> focus</span>
             <span role="status" className={`w-full min-w-0 break-anywhere md:ml-auto md:w-auto ${error ? 'text-danger' : 'text-mint'}`}><span key={note.count} className="flash">{status}</span></span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-t border-line bg-deep px-4.5 py-2.5 text-xs text-muted">
+            <span className="mr-1">Examples</span>
+            {['All', ...EXAMPLE_GROUPS.map((group) => group.tag)].map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                aria-pressed={starterGroup === tag}
+                onClick={() => { setStarterGroup(tag); if (searching) change('') }}
+                className={`rounded-1.5 px-2 py-1 ${starterGroup === tag ? 'bg-raise text-sand' : 'hover:bg-raise hover:text-sand'}`}
+              >
+                {tag}
+              </button>
+            ))}
           </div>
         </form>
 
