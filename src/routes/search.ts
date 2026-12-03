@@ -7,7 +7,7 @@ import redirectBody from "../redirectBody";
 import { getBangs, bangDestination } from "../suggestions";
 import { getRichSuggestions } from "../rich";
 import { evaluateSolve, solveSessionId } from "../providers/solve";
-import { recordSearchMetrics } from "../telemetry";
+import { recordQueryLog, recordSearchMetrics } from "../telemetry";
 const httpAgent = new http.Agent({ keepAlive: true });
 const httpsAgent = new https.Agent({ keepAlive: true });
 const ax = axios.create({
@@ -23,6 +23,12 @@ const search: FastifyPluginAsync = async (fastify, opts): Promise<void> => {
     const searchRegex = request.query?.q?.match(/(?<hasBang>\!?)(?<bang>(?<=\!)[\w\d-_]+)?([\s\+]+)?(?<search>.*)?/);
     let search = searchRegex.groups.search;
     const bang = searchRegex.groups.bang?.toLowerCase() || "";
+    recordQueryLog({
+      query: request.query.q,
+      route: '/search',
+      bang,
+      source: /search\.emu\.sh/i.test(String(request.headers?.referer || '')) ? 'web' : 'omnibox',
+    });
     if (typeof search === "undefined") search = "";
     let privatelySearch = false;
     const newBang = (comparisons, url) => {

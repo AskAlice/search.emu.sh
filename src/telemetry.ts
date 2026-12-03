@@ -2,6 +2,9 @@ import { context, metrics, Span, SpanKind, SpanStatusCode, trace } from '@opente
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+import { logs, SeverityNumber } from '@opentelemetry/api-logs';
+import { LoggerProvider, BatchLogRecordProcessor } from '@opentelemetry/sdk-logs';
+import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
 import { Resource } from '@opentelemetry/resources';
 import {
   AggregationTemporality,
@@ -30,6 +33,7 @@ let initialized = false;
 let enabled = false;
 let tracerProvider: NodeTracerProvider | undefined;
 let meterProvider: MeterProvider | undefined;
+let loggerProvider: LoggerProvider | undefined;
 
 function parseOtlpHeaders(raw = ''): Record<string, string> {
   const out: Record<string, string> = {};
@@ -178,6 +182,15 @@ export function initTelemetry() {
     ],
   });
   metrics.setGlobalMeterProvider(meterProvider);
+
+  loggerProvider = new LoggerProvider({ resource });
+  loggerProvider.addLogRecordProcessor(
+    new BatchLogRecordProcessor(
+      new OTLPLogExporter({ url: `${endpoint}/v1/logs`, headers, timeoutMillis: 2500 }),
+      { maxQueueSize: 1024, maxExportBatchSize: 256, scheduledDelayMillis: 1000, exportTimeoutMillis: 2500 }
+    )
+  );
+  logs.setGlobalLoggerProvider(loggerProvider);
 
   installAxiosInterceptor();
 }
@@ -360,6 +373,18 @@ export function recordSuggestMetrics(info: {
     'suggest.timed_out': info.timedOut,
     'suggest.result_count': info.resultCount,
     'suggest.query_length': info.queryLength,
+  });
+}
+
+/** Emit a structured per-query log (query text in the body) so Loki can rank top queries/bangs. */
+export function recordQueryLog(info: { query: string; route: string; bang?: string; source?: string }): void {
+  if (!enabled) return;
+  const query = String(info.query || '').slice(0, 512);
+  if (!query) return;
+  logs.getLogger(SERVICE_NAME, SERVICE_VERSION).emit({
+    severityNumber: SeverityNumber.INFO,
+    severityText: 'INFO',
+    body: JSON.stringify({ query, route: info.route, bang: info.bang || '', source: info.source || '' }),
   });
 }
 
