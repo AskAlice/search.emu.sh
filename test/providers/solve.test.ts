@@ -38,13 +38,16 @@ test('variables, semicolon newlines, prev, clear, and 3-minute expiry', async t 
   const sid = 'sess-house';
   const t0 = 1_700_000_000_000;
 
-  // Single semicolon-delimited query
+  // Single semicolon-delimited query returns all expression results separated by `; `
+  const multi = await evaluateSolve('2 + 2 * 10; 10 plus 5 times 2; 17 mod 2;', 'sess-multi', { now: t0 });
+  t.equal(multi?.answer, '22; 20; 1');
+
   const oneShot = await evaluateSolve(':price = £320,000; :deposit = £32,000;:loan = price - deposit', 'sess-oneshot', { now: t0 });
-  t.equal(oneShot?.answer, '£288,000.00');
+  t.equal(oneShot?.answer, '£320,000.00; £32,000.00; £288,000.00');
   t.equal(oneShot?.contextSummary, '3 variables in context: price, deposit, loan');
 
   const mixed = await evaluateSolve('rate = $65; 2h00m #client-a; 3h00m #client-b; total of #client-a in hours at $65/hour', 'sess-mixed', { now: t0 });
-  t.equal(mixed?.answer, '$130.00');
+  t.equal(mixed?.answer, '$65.00; 120 minutes; 180 minutes; $130.00');
   t.equal(mixed?.contextSummary, '1 variable, 2 categories in context: rate, #client-a, #client-b');
 
   // Separate queries in one session

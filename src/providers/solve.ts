@@ -185,12 +185,17 @@ export async function evaluateSolve(
     return undefined;
   }
 
-  const last = evaluated[evaluated.length - 1];
+  const currentResults = evaluated.slice(evaluated.length - lines.length);
+  const last = currentResults[currentResults.length - 1];
   if (!last || last.error || !last.result) return undefined;
   if (last.result.type === ValueType.Error || last.result.type === ValueType.Pending) return undefined;
 
-  const answer = formatClean(last.result);
-  if (!answer || answer === 'undefined') return undefined;
+  const formattedAll = currentResults
+    .filter((r) => r && !r.error && r.result && r.result.type !== ValueType.Error && r.result.type !== ValueType.Pending)
+    .map((r) => formatClean(r.result))
+    .filter((s) => s && s !== 'undefined');
+  const answer = formattedAll.join('; ');
+  if (!answer) return undefined;
 
   // Avoid echoing back a trivial single-word literal unless it's `prev` or references context.
   const isPrev = /^prev$/i.test(trimmed);
