@@ -27,6 +27,7 @@ test('multi-step freelance week tags and rates work across queries in one sessio
 
   const r3 = await evaluateSolve('total of #client-a in hours at $65/hour', sid, { now: t0 + 4000 });
   t.equal(r3?.answer, '$617.50');
+  t.equal(r3?.contextSummary, '1 category in context: #client-a');
 
   const prev = await evaluateSolve('prev', sid, { now: t0 + 5000 });
   t.equal(prev?.answer, '$617.50');
@@ -40,6 +41,11 @@ test('variables, semicolon newlines, prev, clear, and 3-minute expiry', async t 
   // Single semicolon-delimited query
   const oneShot = await evaluateSolve(':price = £320,000; :deposit = £32,000;:loan = price - deposit', 'sess-oneshot', { now: t0 });
   t.equal(oneShot?.answer, '£288,000.00');
+  t.equal(oneShot?.contextSummary, '3 variables in context: price, deposit, loan');
+
+  const mixed = await evaluateSolve('rate = $65; 2h00m #client-a; 3h00m #client-b; total of #client-a in hours at $65/hour', 'sess-mixed', { now: t0 });
+  t.equal(mixed?.answer, '$130.00');
+  t.equal(mixed?.contextSummary, '1 variable, 2 categories in context: rate, #client-a, #client-b');
 
   // Separate queries in one session
   await evaluateSolve(':price = £320,000', sid, { now: t0 });

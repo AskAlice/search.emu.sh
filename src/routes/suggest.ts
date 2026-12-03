@@ -222,7 +222,7 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
     meta.usedSolve = true;
     const isJson = request?.query?.type === "json" || request?.query?.format === "json";
     addToResults(outcome.cleared ? 'clear' : outcome.answer, "ENTITY", isJson ? ["solve"] : [512, 433], {
-      a: outcome.cleared ? 'SolveEngine session cleared' : `${outcome.expression}${outcome.linesUsed > 1 ? ` · ${outcome.linesUsed} lines in context` : ''}`,
+      a: outcome.cleared ? 'SolveEngine session cleared' : `${outcome.expression}${outcome.contextSummary ? ` · ${outcome.contextSummary}` : ''}`,
       dc: "#DE5833",
       i: `https://${request.hostname}/icon/equal.svg`,
       q: "",

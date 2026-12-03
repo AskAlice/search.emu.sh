@@ -17,6 +17,7 @@ export type SolveOutcome = {
   expression: string;
   cleared?: boolean;
   linesUsed: number;
+  contextSummary: string;
 };
 
 const localSessions = new NodeCache({ stdTTL: SOLVE_TTL_SEC, checkperiod: 30, useClones: true, maxKeys: 2000 });
@@ -127,6 +128,29 @@ function formatClean(value: any): string {
   return formatValue(value).replace(/^=\s*/, '').trim();
 }
 
+export function summarizeSolveContext(lines: string[]): string {
+  const vars = new Set<string>();
+  const cats = new Set<string>();
+  for (const line of lines) {
+    const assign = line.match(/^\s*:?([a-zA-Z_][a-zA-Z0-9_ ]*?)\s*=(?!=)/);
+    if (assign) vars.add(assign[1].trim());
+    for (const m of line.matchAll(/(?:^|\s)(#[a-zA-Z][a-zA-Z0-9_-]*)/g)) {
+      cats.add(m[1]);
+    }
+  }
+  const vList = [...vars];
+  const cList = [...cats];
+  const parts: string[] = [];
+  if (vList.length) parts.push(`${vList.length} ${vList.length === 1 ? 'variable' : 'variables'}`);
+  if (cList.length) parts.push(`${cList.length} ${cList.length === 1 ? 'category' : 'categories'}`);
+  if (parts.length) {
+    const names = [...vList, ...cList];
+    const shown = names.length > 8 ? `${names.slice(0, 8).join(', ')}, …` : names.join(', ');
+    return `${parts.join(', ')} in context: ${shown}`;
+  }
+  return lines.length > 1 ? `${lines.length} lines in context` : '';
+}
+
 export async function evaluateSolve(
   rawQuery: string,
   sessionId: string,
@@ -138,7 +162,7 @@ export async function evaluateSolve(
 
   if (/^(?:solve\s+)?clear$/i.test(trimmed)) {
     await deleteSession(sessionId);
-    return { answer: 'Cleared calculation context', expression: 'clear', cleared: true, linesUsed: 0 };
+    return { answer: 'Cleared calculation context', expression: 'clear', cleared: true, linesUsed: 0, contextSummary: '' };
   }
 
   const lines = splitSolveLines(trimmed);
@@ -187,6 +211,7 @@ export async function evaluateSolve(
     answer,
     expression: lines.join(' ; '),
     linesUsed: allLines.length,
+    contextSummary: summarizeSolveContext(allLines),
   };
 }
 
