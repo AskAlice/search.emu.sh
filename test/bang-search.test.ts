@@ -54,5 +54,7 @@ t.test('/bangs/data serves the full directory; /bangs/settings keeps cookie conf
   t.equal(redirect.headers.location, '/bangs?q=quantum&page=2');
   const bare = await app.inject({ url: '/search?q=' + encodeURIComponent('!list') });
   t.equal(bare.headers.location, '/bangs');
+  const paged = await app.inject({ url: '/search?q=' + encodeURIComponent('!list 2') });
+  t.equal(paged.headers.location, '/bangs?page=2', 'a bare number is a page, not a query');
   t.ok((await app.inject('/bangs/settings')).json().defaults.length > 0);
 });

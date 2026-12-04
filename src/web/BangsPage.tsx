@@ -18,11 +18,15 @@ function Thumb({ entry }: { entry: BangEntry }) {
 }
 
 export default function BangsPage() {
+  const params = new URLSearchParams(window.location.search)
+  const initialPage = Math.max(1, Number(params.get('page') ?? 1) || 1)
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [error, setError] = useState('')
-  const [query, setQuery] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '')
+  const [query, setQuery] = useState(() => params.get('q') ?? '')
   const [category, setCategory] = useState('All')
-  const [visible, setVisible] = useState(BATCH)
+  // Suggestion pages are 10 rows; the page loads through the requested page so
+  // arriving from '!list 3' lands among those bangs.
+  const [visible, setVisible] = useState(() => Math.max(BATCH, initialPage * 10))
   const inputRef = useRef<HTMLInputElement>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
 
@@ -31,7 +35,10 @@ export default function BangsPage() {
     Promise.all([
       fetch(`${API_BASE}/bangs/data`, { signal: controller.signal }).then(r => { if (!r.ok) throw new Error('Bang directory is unavailable right now.'); return r.json() as Promise<Catalog> }),
       fetch(`${API_BASE}/bangs/settings`, { credentials: 'include', signal: controller.signal }).then(r => (r.ok ? r.json() : { bangs: [] })).catch(() => ({ bangs: [] })) as Promise<{ bangs: UserBang[] }>,
-    ]).then(([data, settings]) => setCatalog({ ...data, userBangs: settings.bangs } as Catalog))
+    ]).then(([data, settings]) => {
+      setCatalog({ ...data, userBangs: settings.bangs } as Catalog)
+      if (initialPage > 1) requestAnimationFrame(() => document.getElementById(`bang-row-${(initialPage - 1) * 10}`)?.scrollIntoView({ block: 'start' }))
+    })
       .catch(cause => setError(cause instanceof Error ? cause.message : 'Bang directory is unavailable right now.'))
     return () => controller.abort()
   }, [])
@@ -120,8 +127,8 @@ export default function BangsPage() {
           <div id="bang-list" role="list" aria-label="Bangs" className="scroll-dark divide-y divide-line border-t border-line">
             {error && <p className="px-4.5 py-6 text-danger">{error}</p>}
             {!error && !catalog && <p className="px-4.5 py-6 text-muted">Loading the bang directory…</p>}
-            {!error && catalog && shown.map(entry => (
-              <div key={`${entry.topic}-${entry.trigger}`} role="listitem">
+            {!error && catalog && shown.map((entry, index) => (
+              <div key={`${entry.topic}-${entry.trigger}`} role="listitem" id={`bang-row-${index}`}>
                 <button type="button" onClick={() => pick(entry)}
                   className="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4.5 py-2.5 text-left hover:bg-raise">
                   <Thumb entry={entry} />

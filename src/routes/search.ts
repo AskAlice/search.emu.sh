@@ -23,9 +23,10 @@ const search: FastifyPluginAsync = async (fastify, opts): Promise<void> => {
     const list = request.query.q.match(/^!list(?:\s+([\s\S]*))?$/i);
     if (list) {
       const rest = list[1]?.match(/^([\s\S]*?)(?:\s+(\d{1,4}))?$/) ?? [];
-      const query = (rest[1] ?? '').trim();
-      const page = Number(rest[2] ?? 0);
-      const target = `/bangs${query ? `?q=${encodeURIComponent(query)}${page ? `&page=${page}` : ''}` : ''}`;
+      let query = (rest[1] ?? '').trim();
+      let page = Number(rest[2] ?? 0);
+      if (/^\d{1,4}$/.test((rest[1] ?? '').trim())) { query = ''; page = Number(rest[1]); }
+      const target = `/bangs${query ? `?q=${encodeURIComponent(query)}${page ? `&page=${page}` : ''}` : page ? `?page=${page}` : ''}`;
       return reply.header('Cache-Control', 'private, no-store').redirect(target);
     }
     const searchRegex = request.query?.q?.match(/(?<hasBang>\!?)(?<bang>(?<=\!)[\w\d-_]+)?([\s\+]+)?(?<search>.*)?/);
