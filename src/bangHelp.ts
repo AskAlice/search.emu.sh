@@ -123,7 +123,7 @@ export function bangHelpSuggestions(q: string, cookie = ''): RichSuggestion[] | 
     for (const doc of docs.slice(0, 8)) {
       rows.push({
         suggestion: doc.usage, title: `!${doc.slugs[0]}`, annotation: usageOf(doc),
-        relevance: doc.slugs[0] === slug ? 4700 : 4600 - rows.length,
+        relevance: doc.slugs[0] === slug ? 7600 : 7500 - rows.length,
       });
     }
     for (const bang of getBangs(cookie)) {
@@ -131,13 +131,13 @@ export function bangHelpSuggestions(q: string, cookie = ''): RichSuggestion[] | 
       if (!alias) continue;
       rows.push({
         suggestion: `!${alias} [query]`, title: `!${alias}`,
-        annotation: `${bang.description}. Usage: !${alias} [query]`, relevance: 4500 - rows.length,
+        annotation: `${bang.description}. Usage: !${alias} [query]`, relevance: 7480 - rows.length,
       });
     }
     if (slug.length >= 1) {
       (ddgBangs as string[][]).filter(([trigger]) => trigger.startsWith(slug)).slice(0, 5)
         .forEach(([trigger, name, domain], i) => rows.push({
-          suggestion: `!${trigger} [query]`, title: `!${trigger}`, annotation: `${name} — ${domain}`, relevance: 4400 - i,
+          suggestion: `!${trigger} [query]`, title: `!${trigger}`, annotation: `${name} — ${domain}`, relevance: 7460 - i,
         }));
     }
     return rows.length ? rows : null;

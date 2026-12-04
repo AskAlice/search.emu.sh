@@ -13,7 +13,7 @@ test('partial bang prefix discovers matching bangs with usage', (t) => {
 test('bare bang shows description and syntax, exact match first', (t) => {
   const rows = bangHelpSuggestions('!solve')!
   t.equal(rows[0].title, '!solve')
-  t.equal(rows[0].relevance, 4700)
+  t.equal(rows[0].relevance, 7600)
   t.match(rows[0].annotation!, /Usage: !solve \[expression\] \[variable\]/)
   t.end()
 })
