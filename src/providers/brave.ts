@@ -1,5 +1,6 @@
 import { cachedGet, UPSTREAM_TIMEOUT_MS } from './http';
 import { recordLog } from '../telemetry';
+import { EntityInfo } from '../proto/entity_info_pb';
 import type { RichSuggestion } from '../rich';
 
 // The Suggest API is a separate Brave subscription: a Web-Search-only key gets a permanent
@@ -21,11 +22,18 @@ export async function braveSuggestions(query: string, bangSlug?: string, signal?
     return data.results.filter(item => item.is_entity && typeof item?.query === 'string' && item.query.trim()).slice(0, 8).map((item, index) => {
       let image: string | undefined;
       try { if (typeof item.img === 'string' && new URL(item.img).protocol === 'https:') image = item.img; } catch { /* Ignore malformed images. */ }
+      const title = typeof item.title === 'string' && item.title ? item.title : bangSlug ? `!${bangSlug} ${item.query}` : item.query;
+      const description = typeof item.description === 'string' ? item.description : '';
       return {
         suggestion: bangSlug ? `!${bangSlug} ${item.query}` : item.query,
-        title: typeof item.title === 'string' && item.title ? item.title : bangSlug ? `!${bangSlug} ${item.query}` : item.query,
-        annotation: typeof item.description === 'string' ? item.description : '',
+        title,
+        annotation: description,
         image, type: 'ENTITY',
+        // Carrying EntityInfo makes the row 'rich' for the one-row-per-suggestion dedupe,
+        // so Brave's own image and description survive Google's row for the same query.
+        entityInfo: Buffer.from(new EntityInfo({
+          name: title, imageUrl: image, annotation: description,
+        }).toBinary()).toString('base64'),
         relevance: 8000 - index, source: 'brave' as const,
       };
     });
