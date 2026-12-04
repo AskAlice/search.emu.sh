@@ -1,9 +1,14 @@
 import { cachedGet, UPSTREAM_TIMEOUT_MS } from './http';
+import { recordLog } from '../telemetry';
 import type { RichSuggestion } from '../rich';
+
+// The Suggest API is a separate Brave subscription: a Web-Search-only key gets a permanent
+// 400 (OPTION_NOT_IN_PLAN) on every call. Stop retrying per keystroke and log it once.
+let braveUnavailable = false;
 
 export async function braveSuggestions(query: string, bangSlug?: string, signal?: AbortSignal, options: Record<string, unknown> = {}): Promise<RichSuggestion[]> {
   const key = process.env.BRAVE_SEARCH_API_KEY;
-  if (!key || !query.trim() || query.length > 400 || query.trim().split(/\s+/).length > 50) return [];
+  if (braveUnavailable || !key || !query.trim() || query.length > 400 || query.trim().split(/\s+/).length > 50) return [];
   try {
     const params = new URLSearchParams();
     params.set('q', query); params.set('rich', 'true'); params.set('count', '8');
@@ -22,5 +27,16 @@ export async function braveSuggestions(query: string, bangSlug?: string, signal?
         relevance: (item.is_entity ? 7400 : 1250) - index, source: 'brave' as const,
       };
     });
-  } catch { return []; }
+  } catch (error: any) {
+    const code = error?.response?.data?.error?.code;
+    if (code === 'OPTION_NOT_IN_PLAN') {
+      braveUnavailable = true;
+      recordLog('brave suggest disabled: plan does not include the Suggest API', {
+        host: 'api.search.brave.com',
+        code,
+        status: String(error?.response?.status ?? ''),
+      });
+    }
+    return [];
+  }
 }

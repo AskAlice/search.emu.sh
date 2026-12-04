@@ -38,7 +38,7 @@ If you simply want to use this without setting it up locally, refer below to the
 Copy [.env.example](./.env.example) to `.env.local` and fill in the keys you need. All are optional:
 
 - `TMDB_API_KEY` or `TMDB_ACCESS_TOKEN` for movie/TV suggestions
-- `BRAVE_SEARCH_API_KEY` for Brave rich suggestions
+- `BRAVE_SEARCH_API_KEY` for Brave rich suggestions (the key's plan must include the separate Suggest API; Web Search-only keys get a permanent 400 and the provider disables itself, logging once)
 - `KV_REST_API_URL` and `KV_REST_API_TOKEN` (Upstash Redis REST) to share cached lookups across instances
 
 ```

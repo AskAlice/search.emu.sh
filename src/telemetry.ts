@@ -388,6 +388,18 @@ export function recordQueryLog(info: { query: string; route: string; bang?: stri
   });
 }
 
+/** Emit a structured operational log so permanent upstream failures surface in Loki. */
+export function recordLog(message: string, attrs: Record<string, string | undefined> = {}): void {
+  if (!enabled) return;
+  const attributes = Object.fromEntries(Object.entries(attrs).filter((pair): pair is [string, string] => pair[1] !== undefined));
+  logs.getLogger(SERVICE_NAME, SERVICE_VERSION).emit({
+    severityNumber: SeverityNumber.WARN,
+    severityText: 'WARN',
+    body: message,
+    attributes,
+  });
+}
+
 export function recordRichHit(provider: string) {
   if (!enabled) return;
   inst().richHits.add(1, { provider });
