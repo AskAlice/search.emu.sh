@@ -16,9 +16,11 @@ import { getBangs, bangDestination, BANG_COOKIE } from "../suggestions";
 import cryptoAssets from "../suggestions/cryptoAssets.json";
 import ddgBangs from "../suggestions/ddg-bangs.json";
 import { getGoogleRichSuggestions, getRichSuggestions, featureIcon, commandIcon, plainText } from "../rich";
+import { BANG_DOCS } from "../bangHelp";
 import { UPSTREAM_TIMEOUT_MS } from "../providers/http";
 import { evaluateSolve, solveSessionId } from "../providers/solve";
 import { bangHelpSuggestions } from "../bangHelp";
+import { catalogEntries, searchBangs } from "../bangSearch";
 import { recordRichHit, recordSuggestMetrics } from "../telemetry";
 const resolver = new doh.DohResolver("https://1.1.1.1/dns-query");
 const bundledGeoDb = join(__dirname, "../GeoLite2-City.mmdb");
@@ -260,6 +262,48 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
     if (outcome.cleared) answerReady();
   }).catch(() => {});
 
+  let listCatalogCache: ReturnType<typeof catalogEntries> | undefined;
+  const listCatalog = () => listCatalogCache ??= catalogEntries(BANG_DOCS, ddgBangs as string[][]);
+  const listMatch = q.match(/^!list(?:\s+([\s\S]*))?$/i);
+  const listTask = listMatch ? Promise.resolve(listMatch[1] ?? '').then(arg => {
+    const pageMatch = arg.match(/^([\s\S]*?)(?:\s+(\d{1,4}))?$/);
+    const query = (pageMatch?.[1] ?? arg).trim();
+    const page = Math.max(1, Number(pageMatch?.[2] ?? 1));
+    const browse = (total: number, pages: number) => ({
+      suggestion: query ? `!list ${query}${page > 1 ? ` ${page}` : ''}` : '!list ',
+      title: '!list',
+      annotation: query
+        ? `${total} bang${total === 1 ? '' : 's'} match “${query}”${pages > 1 ? ` · page ${Math.min(page, pages)} of ${pages}` : ''} · Enter opens search.emu.sh/bangs`
+        : 'Browse and fuzzy-search every DuckDuckGo and custom bang on search.emu.sh/bangs',
+      image: '/icon/bang/search.svg',
+      relevance: 9350,
+    });
+    const rows: Array<{ suggestion: string; title: string; annotation: string; image: string; relevance: number }> = [];
+    if (!query) {
+      rows.push({ ...browse(0, 1), suggestion: '!list [query] [page]', annotation: 'Browse and fuzzy-search every DuckDuckGo and custom bang. Usage: !list [query] [page] · Enter opens search.emu.sh/bangs' });
+    } else {
+      const matches = searchBangs(query, listCatalog(), 500);
+      const total = matches.length, pages = Math.max(1, Math.ceil(total / 10));
+      rows.push(browse(total, pages));
+      matches.slice((page - 1) * 10, page * 10).forEach((entry, i) => rows.push({
+        suggestion: entry.usage ?? `!${entry.trigger} [query]`,
+        title: entry.title,
+        annotation: entry.destination ? `${entry.name} · ${entry.destination}` : `${entry.name} · Usage: ${entry.usage}`,
+        image: entry.icon.startsWith('/') ? `https://${request.hostname}${entry.icon}` : entry.icon,
+        relevance: 9300 - i,
+      }));
+    }
+    return rows;
+  }).then(rows => {
+    rows.forEach(item => addToResults(item.suggestion, "ENTITY", ["emu"], {
+      a: item.annotation,
+      dc: "#DE5833",
+      i: item.image.startsWith('/') ? `https://${request.hostname}${item.image}` : item.image,
+      q: "",
+      t: item.title,
+    }, item.relevance));
+  }).catch(() => {}) : Promise.resolve();
+
   const richTask = getRichSuggestions(q, signal).then(richResults => {
     richResults.forEach((item, index) => {
     const icon = featureIcon({ ...item, type: item.type || (/^(Unit conversion|Frankfurter exchange rate)/i.test(item.annotation) ? "CALCULATOR" : "ENTITY") });
@@ -279,7 +323,7 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
     rows?.forEach(item => addToResults(item.suggestion, "ENTITY", ["emu"], {
       a: item.annotation,
       dc: "#DE5833",
-      i: "",
+      i: item.image?.startsWith('/') ? `https://${request.hostname}${item.image}` : item.image || "",
       q: "",
       t: item.title,
     }, item.relevance ?? 4500));
@@ -408,7 +452,7 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
       })(),
     ]);
   })();
-  await Promise.allSettled([solveTask, richTask, bangHelpTask, googleTask, braveTask, cryptoTask, legacyTask, bangIconTask]);
+  await Promise.allSettled([solveTask, richTask, bangHelpTask, listTask, googleTask, braveTask, cryptoTask, legacyTask, bangIconTask]);
 };
 const suggest: FastifyPluginAsync = async (fastify, opts): Promise<void> => {
   fastify.get("/suggest", async function (request: any, reply) {

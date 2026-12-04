@@ -27,7 +27,7 @@ export default function BangSettings({ api, onSave, onTry }: { api: string; onSa
 
   useEffect(() => {
     const controller = new AbortController()
-    fetch(`${api}/bangs`, { credentials: 'include', signal: controller.signal }).then(async response => {
+    fetch(`${api}/bangs/settings`, { credentials: 'include', signal: controller.signal }).then(async response => {
       if (!response.ok) throw new Error('Unable to load your bangs. Reload the page to try again.')
       const data: { bangs: Bang[]; defaults: Bang[] } = await response.json()
       const loaded = toDraft(data.bangs)
@@ -68,7 +68,7 @@ export default function BangSettings({ api, onSave, onTry }: { api: string; onSa
     setBusy(true)
     setMessage({ text: '', error: false })
     try {
-      const response = await fetch(`${api}/bangs`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fromDraft(draft)) })
+      const response = await fetch(`${api}/bangs/settings`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fromDraft(draft)) })
       const data: { bangs?: Bang[]; error?: string } = await response.json()
       if (!response.ok || !data.bangs) throw new Error(data.error || 'Unable to save bangs.')
       const clean = toDraft(data.bangs)

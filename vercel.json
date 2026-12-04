@@ -1,6 +1,8 @@
 {
   "version": 2,
-  "regions": ["sfo1"],
+  "regions": [
+    "sfo1"
+  ],
   "builds": [
     {
       "src": "src/vercel.ts",
@@ -32,19 +34,26 @@
     },
     {
       "src": "^/suggest$",
-      "has": [{ "type": "cookie", "key": "emu_bangs" }],
+      "has": [
+        {
+          "type": "cookie",
+          "key": "emu_bangs"
+        }
+      ],
       "transforms": [
         {
           "type": "request.headers",
           "op": "set",
-          "target": { "key": "x-emu-bangs" },
+          "target": {
+            "key": "x-emu-bangs"
+          },
           "args": "1"
         }
       ],
       "continue": true
     },
     {
-      "src": "/(bangs|search|suggest|telemetry|img|osd.xml|opensearch.xml|color/.*|icon/.*)",
+      "src": "/(bangs/.*|search|suggest|telemetry|img|osd.xml|opensearch.xml|color/.*|icon/.*)",
       "dest": "/src/vercel.ts"
     },
     {
