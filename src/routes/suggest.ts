@@ -18,6 +18,7 @@ import ddgBangs from "../suggestions/ddg-bangs.json";
 import { getGoogleRichSuggestions, getRichSuggestions, featureIcon, commandIcon, plainText } from "../rich";
 import { UPSTREAM_TIMEOUT_MS } from "../providers/http";
 import { evaluateSolve, solveSessionId } from "../providers/solve";
+import { bangHelpSuggestions } from "../bangHelp";
 import { recordRichHit, recordSuggestMetrics } from "../telemetry";
 const resolver = new doh.DohResolver("https://1.1.1.1/dns-query");
 const bundledGeoDb = join(__dirname, "../GeoLite2-City.mmdb");
@@ -273,6 +274,16 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
     if (richResults.length) recordRichHit('rich');
     if (richResults.length && !bangQuery) answerReady();
   }).catch(() => {});
+
+  const bangHelpTask = Promise.resolve(bangHelpSuggestions(q, request.headers.cookie)).then(rows => {
+    rows?.forEach(item => addToResults(item.suggestion, "ENTITY", ["emu"], {
+      a: item.annotation,
+      dc: "#DE5833",
+      i: "",
+      q: "",
+      t: item.title,
+    }, item.relevance ?? 4500));
+  }).catch(() => {});
   getBangs(request.headers.cookie).forEach(s => {
     if (q?.startsWith("!") && (bangQuery ? s.aliases.includes((bangSlug || "").toLowerCase()) : s.aliases.some(a => a.startsWith((bangSlug || "").toLowerCase())))) {
       addToResults(`!${bangQuery ? bangSlug : s.name}${search ? ` ${search}` : ""}`, "ENTITY", ["Custom Bang", "BANG", bangDestination(s, search || "") || s.url], {
@@ -397,7 +408,7 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
       })(),
     ]);
   })();
-  await Promise.allSettled([solveTask, richTask, googleTask, braveTask, cryptoTask, legacyTask, bangIconTask]);
+  await Promise.allSettled([solveTask, richTask, bangHelpTask, googleTask, braveTask, cryptoTask, legacyTask, bangIconTask]);
 };
 const suggest: FastifyPluginAsync = async (fastify, opts): Promise<void> => {
   fastify.get("/suggest", async function (request: any, reply) {
