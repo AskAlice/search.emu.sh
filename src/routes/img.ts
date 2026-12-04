@@ -1,12 +1,17 @@
 import { FastifyPluginAsync } from 'fastify';
 import axios from 'axios';
-import { validImageSignature } from '../omnibox-image';
+import { imageWasLinked, validImageSignature } from '../omnibox-image';
 
-// Same-origin copy of a suggestion image (see omniboxImage). Cached at the edge for a week.
+// Same-origin copy of a suggestion image (see omniboxImage). Only images linked from a
+// recent suggestion are served (24h registry); if the shared registry is unreachable the
+// URL signature is the fallback. Cached at the edge for a week.
 const img: FastifyPluginAsync = async (fastify) => {
   fastify.get('/img', async (request: any, reply) => {
     const { u, s } = request.query ?? {};
-    if (typeof u !== 'string' || typeof s !== 'string' || !validImageSignature(u, s)) return reply.code(403).send();
+    if (typeof u !== 'string') return reply.code(403).send();
+    const linked = await imageWasLinked(u).catch(() => undefined);
+    if (linked === false) return reply.code(403).send();
+    if (linked !== true && (typeof s !== 'string' || !validImageSignature(u, s))) return reply.code(403).send();
     try {
       const response = await axios.get(u, {
         responseType: 'arraybuffer', timeout: 3000, maxContentLength: 2_000_000, maxRedirects: 3,

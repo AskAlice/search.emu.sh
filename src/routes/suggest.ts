@@ -203,9 +203,12 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
     if (items.length) recordRichHit('brave');
     for (const item of items) {
       const icon = featureIcon(item);
+      // The Brave image wins (it is the entity's own picture, proxied same-origin for the
+      // omnibox); featureIcon only fills rows Brave left without one.
+      const image = item.image || (icon?.startsWith('/') ? `https://${request.hostname}${icon}` : icon) || '';
       addToResults(item.suggestion, item.type || 'QUERY', [], {
         a: item.annotation, t: item.title, dc: '', q: '',
-        i: icon?.startsWith('/') ? `https://${request.hostname}${icon}` : icon || '',
+        i: image,
       }, item.relevance);
     }
   }).catch(() => {});
