@@ -270,9 +270,11 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
     let query = (pageMatch?.[1] ?? arg).trim();
     let page = Math.max(1, Number(pageMatch?.[2] ?? 1));
     // A bare number is a page into the unfiltered list, not a search for that number.
-    const matches = query ? searchBangs(query, listCatalog(), 500) : listCatalog();
-    const total = matches.length, pages = Math.max(1, Math.ceil(total / 10));
-    if (/^\d{1,4}$/.test(arg) && Number(arg) <= pages) { query = ''; page = Math.max(1, Number(arg)); }
+    const catalog = listCatalog();
+    const pages = Math.max(1, Math.ceil(catalog.length / 10));
+    if (/^\d{1,4}$/.test(arg) && Number(arg) >= 1 && Number(arg) <= pages) { query = ''; page = Number(arg); }
+    const matches = query ? searchBangs(query, catalog, 500) : catalog;
+    const total = matches.length;
     const browse = (total: number, pages: number) => ({
       suggestion: query ? `!list ${query}${page > 1 ? ` ${page}` : ''}` : page > 1 ? `!list ${page}` : '!list ',
       title: '!list',
