@@ -105,7 +105,11 @@ const sendReply = (request, results, reply) => {
   const slots = new Map<string, number>();
   const deduped: any[] = [];
   for (const item of results) {
-    const key = item.suggestion.toLowerCase() + (item[suggestType] === 'CALCULATOR' ? '\0calc' : '');
+    // Rich rows (entity cards) and plain rows may share a string: the entity card renders by
+    // title, so the plain completion row for the same typed query must survive beside it.
+    const key = item.suggestion.toLowerCase()
+      + (item[suggestType] === 'CALCULATOR' ? '\0calc' : '')
+      + (richness(item) >= 2 ? '\0rich' : '\0plain');
     const slot = slots.get(key);
     if (slot === undefined) { slots.set(key, deduped.length); deduped.push(item); }
     else if (richness(item) > richness(deduped[slot])) deduped[slot] = { ...item, [suggestRelevance]: deduped[slot][suggestRelevance] };
@@ -265,6 +269,26 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
   let listCatalogCache: ReturnType<typeof catalogEntries> | undefined;
   const listCatalog = () => listCatalogCache ??= catalogEntries(BANG_DOCS, ddgBangs as string[][]);
   const listMatch = q.match(/^!list(?:\s+([\s\S]*))?$/i);
+  // "!wiki turing machine": Google answers exact-entity queries with entity cards only, and the
+  // entity row renders by title — so the typed query itself needs its own completion row, styled
+  // with the bang's favicon.
+  // "!wiki turing machine": Google answers exact-entity queries with entity cards only, and the
+  // entity row renders by title — so the typed query itself needs its own completion row, styled
+  // with the bang's favicon.
+  const verbatimTask = Promise.resolve(bangQuery ? q : null).then(verbatim => {
+    if (!verbatim) return;
+    const slug = (bangSlug || '').toLowerCase();
+    const custom = getBangs(request.headers.cookie).find(bang => bang.aliases.includes(slug));
+    const ddg = ddgBangs.find(bang => bang[0] === slug);
+    const bangName = custom?.name || ddg?.[1] || 'emu search';
+    const builtIn = custom?.favicon ? `https://${request.hostname}/icons/${custom.favicon}` : commandIcon(slug) ? `https://${request.hostname}${commandIcon(slug)}` : '';
+    const icon = builtIn || (ddg ? ddgIcon(ddg[2]) : '');
+    const annotation = search ? `Search ${bangName} for “${search}”` : `Search ${bangName}`;
+    addToResults(verbatim, 'QUERY', [], {
+      a: annotation, dc: '#DE5833', i: icon, q: '', t: verbatim,
+    }, 7900);
+  }).catch(() => {});
+
   const listTask = listMatch ? Promise.resolve(listMatch[1] ?? '').then(arg => {
     const pageMatch = arg.match(/^([\s\S]*?)(?:\s+(\d{1,4}))?$/);
     let query = (pageMatch?.[1] ?? arg).trim();
@@ -451,7 +475,7 @@ const fetchResult = async (signal: AbortSignal, request, results: any[], answerR
       })(),
     ]);
   })();
-  await Promise.allSettled([solveTask, richTask, bangHelpTask, listTask, googleTask, braveTask, cryptoTask, legacyTask, bangIconTask]);
+  await Promise.allSettled([solveTask, richTask, bangHelpTask, listTask, verbatimTask, googleTask, braveTask, cryptoTask, legacyTask, bangIconTask]);
 };
 const suggest: FastifyPluginAsync = async (fastify, opts): Promise<void> => {
   fastify.get("/suggest", async function (request: any, reply) {
